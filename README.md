@@ -9,9 +9,19 @@ déchets abandonnés, un **robot** les ramasse et les trie dans des centres (pla
 Les deux engins fonctionnent sur batterie ; en cas de panne, le **technicien** sort de sa maison pour
 venir les chercher. Deux versions, avec le même moteur : **console** et **graphique (raylib)**.
 
+## ⬇️ Télécharger le jeu (toujours la dernière version)
+
+| Windows | macOS |
+| --- | --- |
+| **[EcoBots_Windows.zip](https://github.com/Joe-hp30/Ecobots/releases/latest/download/EcoBots_Windows.zip)** | **[EcoBots_macOS.zip](https://github.com/Joe-hp30/Ecobots/releases/latest/download/EcoBots_macOS.zip)** |
+| Extraire, puis double-cliquer sur `ecobots_graphique.exe` | Extraire, puis clic droit → Ouvrir sur `ecobots_graphique` |
+
+Ces liens ne changent jamais : à chaque modification envoyée sur `main`, GitHub recompile le jeu
+tout seul (onglet **Actions**) et remplace les fichiers en quelques minutes.
+
 ![Mode graphique](docs/captures/mode_graphique.png)
 
-## Lancer le jeu
+## Compiler soi-même
 
 **macOS / Linux**, dans le Terminal, depuis ce dossier :
 
@@ -42,9 +52,7 @@ make tests            # tests automatiques du moteur
 3. Installer raylib : `brew install raylib`
 
 **Windows** :
-- pour **jouer** tout de suite : télécharger `EcoBots_Windows.zip` sur la page
-  [Dernière version](https://github.com/Joe-hp30/Ecobots/releases/tag/derniere-version)
-  (recompilée automatiquement par GitHub à chaque push sur `main`) ;
+- pour **jouer** tout de suite : le lien de téléchargement en haut de cette page ;
 - pour **coder** : suivre le guide pas à pas [docs/INSTALLATION_WINDOWS.md](docs/INSTALLATION_WINDOWS.md)
   (Git, CLion ; raylib est téléchargé et compilé automatiquement par CMake).
 

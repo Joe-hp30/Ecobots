@@ -1,6 +1,9 @@
 # Compilation automatique d'EcoBots par GitHub.
 # À chaque push sur main : GitHub compile le jeu pour Windows et pour macOS, lance les tests,
 # puis met à jour la page de téléchargement « Dernière version » (onglet Releases du dépôt).
+# Lien direct, toujours à jour :
+#   https://github.com/Joe-hp30/Ecobots/releases/latest/download/EcoBots_Windows.zip
+# Si la machine Mac de GitHub n'est pas disponible, la version Windows est publiée quand même.
 
 name: Compilation
 
@@ -12,9 +15,15 @@ on:
 permissions:
   contents: write      # nécessaire pour publier la page de téléchargement
 
+# Si deux push arrivent coup sur coup, seule la compilation du plus récent va au bout
+concurrency:
+  group: compilation
+  cancel-in-progress: true
+
 jobs:
   windows:
     runs-on: windows-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - name: Compiler (MinGW, comme CLion)
@@ -36,6 +45,7 @@ jobs:
 
   macos:
     runs-on: macos-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - name: Compiler
@@ -56,6 +66,8 @@ jobs:
 
   publier:
     needs: [windows, macos]
+    # On publie dès que Windows a réussi, même si la partie Mac a échoué ou n'a pas pu démarrer
+    if: always() && needs.windows.result == 'success'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -72,12 +84,16 @@ jobs:
           tag: derniere-version
           name: EcoBots — dernière version
           body: |
-            Version compilée automatiquement à partir du dernier commit sur `main`.
+            Version compilée automatiquement par GitHub à partir du dernier commit sur `main` (`${{ github.sha }}`).
+
+            Dernière modification : ${{ github.event.head_commit.message || 'compilation lancée à la main' }}
 
             - **Windows** : télécharger `EcoBots_Windows.zip`, l'extraire, double-cliquer sur `ecobots_graphique.exe` (ou `ecobots.exe` pour la console).
             - **macOS** : télécharger `EcoBots_macOS.zip`, l'extraire, puis clic droit → Ouvrir sur `ecobots_graphique`.
-          artifacts: "EcoBots_Windows.zip,EcoBots_macOS.zip"
+          artifacts: "EcoBots_*.zip"
+          artifactErrorsFailBuild: false
           allowUpdates: true
           removeArtifacts: true
           replacesArtifacts: true
-          prerelease: true
+          prerelease: false
+          makeLatest: true
