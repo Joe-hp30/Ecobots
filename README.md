@@ -61,6 +61,10 @@ make tests            # tests automatiques du moteur
 - Obstacles naturels infranchissables : forêts denses, falaises, plans d'eau.
 - Des déchets de 3 types (plastique, verre, métal) apparaissent au hasard et restent invisibles
   tant que le drone ne les a pas détectés : il doit passer sur leur case ou sur une des 8 voisines.
+  L'apparition s'équilibre toute seule : rapide quand il y a moins de 4 déchets au sol, de plus en plus
+  rare ensuite, et plus aucune au-delà de 12. Un nouveau déchet apparaît de préférence loin des autres.
+- Trajet au clic : l'engin prend le plus court chemin **sans passer** sur une station ni un centre de tri
+  (sauf si c'est la destination). Le clic est refusé si la batterie ne suffit pas pour arriver.
 - Le robot ramasse les déchets détectés en passant dessus (**3** au maximum, tous types confondus).
   Chaque centre de tri (`P`, `V`, `M`) n'accepte qu'un seul type : il faut trier.
 - **Batteries** (en %) : le drone use 2 % par case ; le robot 1 % à vide, plus 1 % par déchet porté.
@@ -78,13 +82,14 @@ make tests            # tests automatiques du moteur
 | Avancer d'une case | flèches ou Z Q S D | flèches ou Z Q S D |
 | Passer du drone au robot | Tab | Tab |
 | Terminer et voir le bilan | Échap | Échap |
+| Plein écran / fenêtre | — | F11 |
 
 Légende console : `D` drone · `R` robot · `@` technicien · `H` maison · `p` `v` `m` déchets ·
 `P` `V` `M` centres de tri · `+` station · `#` forêt · `^` falaise · `~` eau · `x` destination.
 Fond rouge = en panne, fond vert = en recharge.
 
-Version graphique : la fenêtre s'ouvre à la taille de l'écran et peut être redimensionnée ou agrandie,
-la carte suit. Anneau blanc = engin piloté, anneau vert = recharge en cours, anneau rouge = panne.
+Version graphique : le jeu démarre en plein écran (F11 pour passer en fenêtre redimensionnable),
+la carte prend toute la place disponible. Anneau blanc = engin piloté, anneau vert = recharge en cours, anneau rouge = panne.
 
 ## Organisation du dépôt
 

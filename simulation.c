@@ -193,10 +193,18 @@ static int praticable(const t_simulation *sim, int lig, int col, int a_pied)
     return a_pied ? case_praticable_a_pied(sim, lig, col) : case_franchissable(sim, lig, col);
 }
 
+/* Stations et centres de tri : un engin en trajet automatique ne fait qu'y arriver, il ne passe
+ * pas dessus en chemin (sinon il s'arrêterait pour se recharger ou viderait sa benne). */
+static int case_etape_interdite(const t_simulation *sim, int lig, int col)
+{
+    return est_dans_grille(lig, col) && (sim->grille[lig][col] == STATION || est_centre(sim->grille[lig][col]));
+}
+
 /* Remplit dist[l][c] = nombre de pas pour aller de (l, c) jusqu'à "cible",
- * ou -1 si c'est impossible. Parcours en largeur avec une file. */
-static void calculer_distances(const t_simulation *sim, t_position cible, int a_pied,
-                               int dist[NB_LIGNES][NB_COLONNES])
+ * ou -1 si c'est impossible. Parcours en largeur avec une file.
+ * Si "depart" n'est pas NULL, les stations et centres sont évités, sauf "cible" et "depart". */
+static void calculer_distances_en_evitant(const t_simulation *sim, t_position cible, int a_pied,
+                                          const t_position *depart, int dist[NB_LIGNES][NB_COLONNES])
 {
     t_position file[NB_LIGNES * NB_COLONNES];
     int debut = 0, fin = 0;
@@ -218,7 +226,9 @@ static void calculer_distances(const t_simulation *sim, t_position cible, int a_
         for (k = 0; k < 4; k++) {
             int nl = p.lig + DL[k];
             int nc = p.col + DC[k];
-            if (praticable(sim, nl, nc, a_pied) && dist[nl][nc] == -1) {
+            if (praticable(sim, nl, nc, a_pied) && dist[nl][nc] == -1
+                && !(depart != NULL && case_etape_interdite(sim, nl, nc)
+                     && !(nl == depart->lig && nc == depart->col))) {
                 dist[nl][nc] = dist[p.lig][p.col] + 1;
                 file[fin].lig = nl;
                 file[fin].col = nc;
@@ -228,14 +238,34 @@ static void calculer_distances(const t_simulation *sim, t_position cible, int a_
     }
 }
 
+static void calculer_distances(const t_simulation *sim, t_position cible, int a_pied,
+                               int dist[NB_LIGNES][NB_COLONNES])
+{
+    calculer_distances_en_evitant(sim, cible, a_pied, NULL, dist);
+}
+
+/* Distances pour un trajet : un engin évite stations et centres en chemin si c'est possible ;
+ * sinon (ou à pied) on prend le plus court chemin ordinaire. */
+static void distances_trajet(const t_simulation *sim, t_position depart, t_position arrivee, int a_pied,
+                             int dist[NB_LIGNES][NB_COLONNES])
+{
+    if (!a_pied) {
+        calculer_distances_en_evitant(sim, arrivee, a_pied, &depart, dist);
+        if (dist[depart.lig][depart.col] >= 0) {
+            return;
+        }
+    }
+    calculer_distances(sim, arrivee, a_pied, dist);
+}
+
 int distance_trajet(const t_simulation *sim, t_position depart, t_position arrivee, int a_pied)
 {
     int dist[NB_LIGNES][NB_COLONNES];
 
-    if (sim == NULL || !est_dans_grille(depart.lig, depart.col)) {
+    if (sim == NULL || !est_dans_grille(depart.lig, depart.col) || !est_dans_grille(arrivee.lig, arrivee.col)) {
         return -1;
     }
-    calculer_distances(sim, arrivee, a_pied, dist);
+    distances_trajet(sim, depart, arrivee, a_pied, dist);
     return dist[depart.lig][depart.col];
 }
 
@@ -246,10 +276,10 @@ t_position prochain_pas(const t_simulation *sim, t_position depart, t_position a
     int dist[NB_LIGNES][NB_COLONNES];
     int k;
 
-    if (sim == NULL || !est_dans_grille(depart.lig, depart.col)) {
+    if (sim == NULL || !est_dans_grille(depart.lig, depart.col) || !est_dans_grille(arrivee.lig, arrivee.col)) {
         return depart;
     }
-    calculer_distances(sim, arrivee, a_pied, dist);
+    distances_trajet(sim, depart, arrivee, a_pied, dist);
     if (dist[depart.lig][depart.col] <= 0) {
         return depart;
     }
@@ -373,6 +403,8 @@ int definir_destination(t_simulation *sim, int lig, int col)
 {
     t_engin *engin;
     t_position cible;
+    char texte[TAILLE_MESSAGE];
+    int distance, besoin;
 
     if (sim == NULL || !est_dans_grille(lig, col)) {
         return 0;
@@ -384,8 +416,18 @@ int definir_destination(t_simulation *sim, int lig, int col)
 
     cible.lig = lig;
     cible.col = col;
-    if (distance_trajet(sim, engin->pos, cible, 0) < 0) {
+    distance = distance_trajet(sim, engin->pos, cible, 0);
+    if (distance < 0) {
         ecrire_message(sim, "Destination inaccessible (obstacle ou maison).");
+        return 0;
+    }
+
+    /* Assez de batterie pour arriver ? (arriver à 0 % n'est permis que sur une station) */
+    besoin = distance * consommation_deplacement(sim, engin);
+    if (besoin > engin->batterie || (besoin == engin->batterie && besoin > 0 && sim->grille[lig][col] != STATION)) {
+        snprintf(texte, sizeof(texte), "Batterie insuffisante : ce trajet use %d %%, il reste %d %%.",
+                 besoin, engin->batterie);
+        ecrire_message(sim, texte);
         return 0;
     }
 
@@ -534,18 +576,68 @@ int ajouter_dechet(t_simulation *sim, int lig, int col, t_type_dechet type)
     return 1;
 }
 
-/* Avec une probabilité de PROBA_APPARITION pour mille, fait apparaître un déchet
- * de type aléatoire sur une case libre. Au plus MAX_ESSAIS_CASE tirages. */
+/* Nombre de déchets encore au sol (détectés ou non) */
+int nb_dechets_au_sol(const t_simulation *sim)
+{
+    int i, n = 0;
+
+    if (sim == NULL) {
+        return 0;
+    }
+    for (i = 0; i < sim->nb_dechets; i++) {
+        n += sim->dechets[i].actif;
+    }
+    return n;
+}
+
+/* Chance (pour mille) qu'un déchet apparaisse ce tick-ci, selon le nombre de déchets au sol :
+ * beaucoup au début (la réserve se remplit vite), puis de moins en moins quand il y en a beaucoup,
+ * et plus du tout au-delà de MAX_DECHETS_AU_SOL. Le nombre de déchets reste ainsi à peu près stable. */
+int proba_apparition(int au_sol)
+{
+    if (au_sol < MIN_DECHETS_AU_SOL) {
+        return PROBA_RATTRAPAGE;
+    }
+    if (au_sol >= MAX_DECHETS_AU_SOL) {
+        return 0;
+    }
+    return PROBA_APPARITION * (MAX_DECHETS_AU_SOL - au_sol) / (MAX_DECHETS_AU_SOL - MIN_DECHETS_AU_SOL);
+}
+
+/* 1 si un déchet est déjà au sol à moins de ECART_ENTRE_DECHETS cases (8 directions) */
+static int dechet_proche(const t_simulation *sim, int lig, int col)
+{
+    int i, dl, dc;
+
+    for (i = 0; i < sim->nb_dechets; i++) {
+        if (sim->dechets[i].actif) {
+            dl = abs(sim->dechets[i].pos.lig - lig);
+            dc = abs(sim->dechets[i].pos.col - col);
+            if (dl <= ECART_ENTRE_DECHETS && dc <= ECART_ENTRE_DECHETS) {
+                return 1;
+            }
+        }
+    }
+    return 0;
+}
+
+/* Fait (peut-être) apparaître un déchet de type aléatoire sur une case libre, plutôt loin des
+ * autres déchets pour qu'ils soient bien répartis dans la réserve. Au plus MAX_ESSAIS_CASE tirages ;
+ * si on ne trouve pas de case isolée, la moitié des essais acceptent n'importe quelle case libre. */
 int faire_apparaitre_dechet(t_simulation *sim)
 {
-    int essai;
+    int essai, lig, col;
 
-    if (sim == NULL || rand() % 1000 >= PROBA_APPARITION) {
+    if (sim == NULL || rand() % 1000 >= proba_apparition(nb_dechets_au_sol(sim))) {
         return 0;
     }
     for (essai = 0; essai < MAX_ESSAIS_CASE; essai++) {
-        if (ajouter_dechet(sim, rand() % NB_LIGNES, rand() % NB_COLONNES,
-                           (t_type_dechet) (rand() % NB_TYPES_DECHETS))) {
+        lig = rand() % NB_LIGNES;
+        col = rand() % NB_COLONNES;
+        if (essai < MAX_ESSAIS_CASE / 2 && dechet_proche(sim, lig, col)) {
+            continue;
+        }
+        if (ajouter_dechet(sim, lig, col, (t_type_dechet) (rand() % NB_TYPES_DECHETS))) {
             return 1;
         }
     }

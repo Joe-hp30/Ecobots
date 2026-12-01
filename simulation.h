@@ -21,7 +21,11 @@
 #define TAILLE_MESSAGE      100   /* taille du message affiché par l'IHM */
 
 #define TICKS_PAR_SECONDE    10   /* un tick = 0,1 seconde */
-#define PROBA_APPARITION     15   /* chance (pour mille) qu'un déchet apparaisse à chaque tick */
+#define PROBA_APPARITION     15   /* chance (pour mille) qu'un déchet apparaisse à chaque tick, en régime normal */
+#define PROBA_RATTRAPAGE     80   /* chance (pour mille) quand il y a peu de déchets au sol (début de partie) */
+#define MIN_DECHETS_AU_SOL    4   /* en dessous : les déchets apparaissent vite (PROBA_RATTRAPAGE) */
+#define MAX_DECHETS_AU_SOL   12   /* au-dessus : plus aucun déchet n'apparaît */
+#define ECART_ENTRE_DECHETS   2   /* un nouveau déchet apparaît à au moins 3 cases des autres (si possible) */
 #define TICKS_PAR_CASE_ENGIN  2   /* en trajet automatique, un engin avance de 5 cases par seconde */
 #define TICKS_PAR_CASE_PIETON 3   /* le technicien marche un peu moins vite */
 
@@ -191,6 +195,8 @@ int ramasser_dechet(t_simulation *sim);
 int deposer_dechets(t_simulation *sim);
 int ajouter_dechet(t_simulation *sim, int lig, int col, t_type_dechet type);
 int faire_apparaitre_dechet(t_simulation *sim);
+int nb_dechets_au_sol(const t_simulation *sim);   /* détectés ou non */
+int proba_apparition(int au_sol);                 /* pour mille, selon les déchets au sol */
 
 /* Batteries, recharges et pannes */
 int consommation_deplacement(const t_simulation *sim, const t_engin *engin);

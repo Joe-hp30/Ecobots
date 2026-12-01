@@ -54,7 +54,7 @@ static const Color C_PANTALON     = {52, 64, 96, 255};
 static const Color C_METAL_FONCE  = {44, 50, 62, 255};
 static const Color C_EN_PANNE     = {150, 150, 156, 255};
 
-static const Color C_FOND_ECRAN   = {16, 30, 22, 255};    /* autour de la fenêtre virtuelle */
+static const Color C_FOND_ECRAN   = {24, 58, 40, 255};    /* autour de la fenêtre virtuelle (= bandeau) */
 static const Color C_VERT_FONCE   = {24, 58, 40, 255};
 static const Color C_VERT_MOYEN   = {44, 92, 62, 255};
 static const Color C_PANNEAU      = {234, 240, 230, 255};
@@ -89,7 +89,7 @@ void commencer_dessin(void)
     camera.offset.y = (GetScreenHeight() - HAUTEUR_FENETRE * camera.zoom) / 2.0f;
 
     BeginDrawing();
-    ClearBackground(C_FOND_ECRAN);
+    ClearBackground(C_FOND_ECRAN);   /* bandes autour, si l'écran n'a pas les mêmes proportions */
     BeginMode2D(camera);
 }
 
@@ -670,17 +670,6 @@ static void dessiner_bandeau(const t_simulation *sim)
     pastille(x - 10, 32, texte, 22, sim->engin_actif == DRONE ? C_DRONE : C_ROBOT, WHITE, NULL);
 }
 
-static void dessiner_message(const t_simulation *sim)
-{
-    float y = HAUT_BANDEAU + HAUTEUR_GRILLE, cy = y + HAUT_MESSAGE / 2.0f;
-
-    DrawRectangleRec((Rectangle) {0, y, LARGEUR_GRILLE, HAUT_MESSAGE}, (Color) {250, 251, 247, 255});
-    DrawRectangleRec((Rectangle) {0, y, LARGEUR_GRILLE, 2}, (Color) {210, 220, 206, 255});
-    DrawCircleV((Vector2) {26, cy}, 11, C_VERT_MOYEN);
-    texte_c("i", 26, cy, 18, 1, WHITE);
-    texte_g(sim->message, 48, cy, 22, 0, C_TEXTE);
-}
-
 static void carte(float x, float y, float w, float h)
 {
     rect_arrondi(x, y + 2, w, h, 12, Fade(BLACK, 0.06f));
@@ -694,67 +683,93 @@ static Color couleur_batterie(int batterie)
     return C_BAT_OK;
 }
 
-/* Une ligne "engin" du panneau : icône, nom, état, jauge de batterie */
+/* Une ligne "engin" du panneau (56 px de haut) : icône, nom, état, jauge de batterie */
 static void ligne_engin(float x, float y, float w, const t_engin *engin, int pilote, int est_drone)
 {
     char texte[48];
     Color accent = est_drone ? C_DRONE : C_ROBOT;
-    float bx = x + 56, bw = w - 56 - 76;
-    int b = engin->batterie;
+    float bx = x + 54, bw = w - 54 - 72;
+    int b = engin->batterie, hors_service = (engin->etat == EN_PANNE || engin->etat == TRANSPORTE);
 
     if (pilote) {
-        rect_arrondi(x + 6, y, w - 12, 60, 10, Fade(accent, 0.10f));
-        rect_arrondi(x + 6, y + 10, 4, 40, 2, accent);
+        rect_arrondi(x + 6, y, w - 12, 56, 10, Fade(accent, 0.10f));
+        rect_arrondi(x + 6, y + 9, 4, 38, 2, accent);
     }
     if (est_drone) {
-        icone_drone((Vector2) {x + 32, y + 30}, engin->etat == EN_PANNE || engin->etat == TRANSPORTE ? C_EN_PANNE : C_DRONE,
-                    0.85f, engin->etat == OPERATIONNEL);
+        icone_drone((Vector2) {x + 31, y + 28}, hors_service ? C_EN_PANNE : C_DRONE, 0.85f, engin->etat == OPERATIONNEL);
     } else {
-        icone_robot((Vector2) {x + 32, y + 32}, engin->etat == EN_PANNE || engin->etat == TRANSPORTE ? C_EN_PANNE : C_ROBOT,
-                    0.9f, engin->charge);
+        icone_robot((Vector2) {x + 31, y + 30}, hors_service ? C_EN_PANNE : C_ROBOT, 0.9f, engin->charge);
     }
-    texte_g(est_drone ? "Drone" : "Robot", bx, y + 17, 24, 1, C_TEXTE);
+    texte_g(est_drone ? "Drone" : "Robot", bx, y + 16, 24, 1, C_TEXTE);
 
     /* état, à droite du nom */
     switch (engin->etat) {
         case EN_RECHARGE:
             snprintf(texte, sizeof(texte), "Recharge · %d,%d s", engin->temps_recharge / TICKS_PAR_SECONDE,
                      engin->temps_recharge % TICKS_PAR_SECONDE);
-            texte_g(texte, bx + 82, y + 18, 20, 1, C_BAT_OK);
+            texte_g(texte, bx + 80, y + 17, 19, 1, C_BAT_OK);
             break;
-        case EN_PANNE:   texte_g("En panne", bx + 82, y + 18, 20, 1, C_BAT_FAIBLE); break;
-        case TRANSPORTE: texte_g("Ramené par le technicien", bx + 82, y + 18, 18, 1, C_BAT_FAIBLE); break;
+        case EN_PANNE:   texte_g("En panne", bx + 80, y + 17, 19, 1, C_BAT_FAIBLE); break;
+        case TRANSPORTE: texte_g("Ramené", bx + 80, y + 17, 19, 1, C_BAT_FAIBLE); break;
         default:
             if (pilote) {
-                texte_g("piloté", bx + 82, y + 18, 20, 1, accent);
+                texte_g("piloté", bx + 80, y + 17, 19, 1, accent);
             }
             break;
     }
 
     /* jauge */
-    rect_arrondi(bx, y + 36, bw, 12, 6, (Color) {226, 232, 224, 255});
+    rect_arrondi(bx, y + 34, bw, 11, 5.5f, (Color) {226, 232, 224, 255});
     if (b > 0) {
         float plein = bw * b / BATTERIE_MAX;
-        rect_arrondi(bx, y + 36, plein < 12 ? 12 : plein, 12, 6, couleur_batterie(b));
+        rect_arrondi(bx, y + 34, plein < 11 ? 11 : plein, 11, 5.5f, couleur_batterie(b));
     }
     snprintf(texte, sizeof(texte), "%d %%", b);
-    texte_d(texte, x + w - 16, y + 42, 24, 1, b <= SEUIL_BATTERIE_FAIBLE ? C_BAT_FAIBLE : C_TEXTE);
+    texte_d(texte, x + w - 14, y + 39, 23, 1, b <= SEUIL_BATTERIE_FAIBLE ? C_BAT_FAIBLE : C_TEXTE);
 }
 
-static void touche(float x, float cy, const char *s)
+/* Touche de clavier dessinée, suivie de sa description */
+static void touche(float x, float cy, const char *s, float x_texte, const char *description)
 {
-    float w = largeur_texte(s, 18, 1) + 16;
+    float w = largeur_texte(s, 17, 1) + 14;
 
-    rect_arrondi(x, cy - 12, w, 26, 6, (Color) {200, 208, 198, 255});
-    rect_arrondi(x, cy - 13, w, 24, 6, (Color) {244, 246, 242, 255});
-    texte_c(s, x + w / 2, cy - 1, 18, 1, C_TEXTE);
+    rect_arrondi(x, cy - 11, w, 24, 6, (Color) {200, 208, 198, 255});
+    rect_arrondi(x, cy - 12, w, 22, 6, (Color) {244, 246, 242, 255});
+    texte_c(s, x + w / 2, cy - 1, 17, 1, C_TEXTE);
+    texte_g(description, x_texte, cy, 18, 0, C_TEXTE_DOUX);
+}
+
+/* Écrit un texte sur 2 lignes au plus, coupé entre les mots pour tenir dans "largeur" */
+static void texte_sur_deux_lignes(const char *s, float x, float cy1, float ecart, float largeur, float taille,
+                                  Color c)
+{
+    char ligne1[TAILLE_MESSAGE], essai[TAILLE_MESSAGE];
+    int i, coupe = -1;
+
+    for (i = 0; s[i] != '\0' && i < TAILLE_MESSAGE - 1; i++) {
+        if (s[i] == ' ') {
+            /* le texte jusqu'à cet espace tient-il sur la ligne ? */
+            snprintf(essai, sizeof(essai), "%.*s", i, s);
+            if (largeur_texte(essai, taille, 0) > largeur) {
+                break;
+            }
+            coupe = i;
+        }
+    }
+    if (largeur_texte(s, taille, 0) <= largeur || coupe < 0) {
+        texte_g(s, x, cy1 + ecart / 2, taille, 0, c);   /* une seule ligne, centrée verticalement */
+        return;
+    }
+    snprintf(ligne1, sizeof(ligne1), "%.*s", coupe, s);
+    texte_g(ligne1, x, cy1, taille, 0, c);
+    texte_g(s + coupe + 1, x, cy1 + ecart, taille, 0, c);
 }
 
 static void dessiner_panneau(const t_simulation *sim)
 {
     const t_technicien *tech = &sim->technicien;
     const char *cible = (tech->cible == DRONE) ? "drone" : "robot";
-    float x0 = LARGEUR_GRILLE, x = x0 + 14, w = LARGEUR_PANNEAU - 28, y = HAUT_BANDEAU + 12;
+    float x0 = LARGEUR_GRILLE, x = x0 + 12, w = LARGEUR_PANNEAU - 24, y = HAUT_BANDEAU + 10, h;
     float colonnes[3];
     char texte[96];
     Color point;
@@ -763,76 +778,80 @@ static void dessiner_panneau(const t_simulation *sim)
     DrawRectangleRec((Rectangle) {x0, HAUT_BANDEAU, LARGEUR_PANNEAU, HAUTEUR_FENETRE - HAUT_BANDEAU}, C_PANNEAU);
 
     /* --- Engins --- */
-    carte(x, y, w, 202);
-    texte_g("Engins", x + 16, y + 22, 26, 1, C_TEXTE);
-    texte_d("Tab : changer", x + w - 16, y + 23, 18, 0, C_TEXTE_DOUX);
-    ligne_engin(x, y + 40, w, &sim->drone, sim->engin_actif == DRONE, 1);
-    ligne_engin(x, y + 104, w, &sim->robot, sim->engin_actif == ROBOT, 0);
+    carte(x, y, w, 184);
+    texte_g("Engins", x + 14, y + 20, 26, 1, C_TEXTE);
+    ligne_engin(x, y + 36, w, &sim->drone, sim->engin_actif == DRONE, 1);
+    ligne_engin(x, y + 96, w, &sim->robot, sim->engin_actif == ROBOT, 0);
     /* benne du robot */
-    texte_g("Benne", x + 56, y + 180, 20, 0, C_TEXTE_DOUX);
-    slot = 0;
+    texte_g("Benne", x + 54, y + 168, 19, 0, C_TEXTE_DOUX);
     for (k = 0; k < CAPACITE_ROBOT; k++) {
-        float sx = x + 118 + k * 30;
-        rect_arrondi(sx, y + 167, 26, 26, 6, (Color) {236, 240, 234, 255});
+        rect_arrondi(x + 112 + k * 30, y + 155, 26, 26, 6, (Color) {236, 240, 234, 255});
     }
+    slot = 0;
     for (t = 0; t < NB_TYPES_DECHETS; t++) {
         for (k = 0; k < sim->robot.charge[t] && slot < CAPACITE_ROBOT; k++, slot++) {
-            icone_dechet((Vector2) {x + 131 + slot * 30, y + 181}, (t_type_dechet) t, 0.8f);
+            icone_dechet((Vector2) {x + 125 + slot * 30, y + 169}, (t_type_dechet) t, 0.8f);
         }
     }
     snprintf(texte, sizeof(texte), "%d / %d", charge_totale(&sim->robot), CAPACITE_ROBOT);
-    texte_d(texte, x + w - 16, y + 180, 22, 1, charge_totale(&sim->robot) == CAPACITE_ROBOT ? C_BAT_MOYEN : C_TEXTE);
-    y += 202 + 12;
+    texte_d(texte, x + w - 14, y + 168, 22, 1, charge_totale(&sim->robot) == CAPACITE_ROBOT ? C_BAT_MOYEN : C_TEXTE);
+    y += 184 + 10;
 
     /* --- Technicien --- */
-    carte(x, y, w, 74);
-    icone_technicien((Vector2) {x + 30, y + 40}, 1.15f, tech->etat != A_LA_MAISON);
-    texte_g("Technicien", x + 56, y + 24, 24, 1, C_TEXTE);
+    carte(x, y, w, 62);
+    icone_technicien((Vector2) {x + 29, y + 33}, 1.1f, tech->etat != A_LA_MAISON);
+    texte_g("Technicien", x + 54, y + 20, 23, 1, C_TEXTE);
     switch (tech->etat) {
         case A_LA_MAISON: snprintf(texte, sizeof(texte), "À la maison, prêt à intervenir"); point = C_BAT_OK; break;
-        case VA_CHERCHER: snprintf(texte, sizeof(texte), "Va chercher le %s en panne", cible); point = C_BAT_MOYEN; break;
+        case VA_CHERCHER: snprintf(texte, sizeof(texte), "Va chercher le %s", cible); point = C_BAT_MOYEN; break;
         case RAMENE:      snprintf(texte, sizeof(texte), "Porte le %s à la station", cible); point = C_BAT_MOYEN; break;
         default:          snprintf(texte, sizeof(texte), "Rentre chez lui"); point = C_BAT_OK; break;
     }
-    DrawCircleV((Vector2) {x + 62, y + 52}, 4.5f, point);
-    texte_g(texte, x + 74, y + 52, 20, 0, C_TEXTE_DOUX);
-    y += 74 + 12;
+    DrawCircleV((Vector2) {x + 60, y + 44}, 4.5f, point);
+    texte_g(texte, x + 71, y + 44, 19, 0, C_TEXTE_DOUX);
+    y += 62 + 10;
 
     /* --- Déchets --- */
-    carte(x, y, w, 174);
-    texte_g("Déchets", x + 16, y + 22, 26, 1, C_TEXTE);
-    colonnes[0] = x + 192;
-    colonnes[1] = x + 260;
-    colonnes[2] = x + 326;
-    texte_c("Détectés", colonnes[0], y + 50, 17, 0, C_TEXTE_DOUX);
-    texte_c("Triés", colonnes[1], y + 50, 17, 0, C_TEXTE_DOUX);
-    texte_c("Au sol", colonnes[2], y + 50, 17, 0, C_TEXTE_DOUX);
+    carte(x, y, w, 146);
+    texte_g("Déchets", x + 14, y + 20, 26, 1, C_TEXTE);
+    colonnes[0] = x + 178;
+    colonnes[1] = x + 240;
+    colonnes[2] = x + 300;
+    texte_c("Détectés", colonnes[0], y + 42, 16, 0, C_TEXTE_DOUX);
+    texte_c("Triés", colonnes[1], y + 42, 16, 0, C_TEXTE_DOUX);
+    texte_c("Au sol", colonnes[2], y + 42, 16, 0, C_TEXTE_DOUX);
     for (t = 0; t < NB_TYPES_DECHETS; t++) {
-        float ly = y + 78 + t * 28;
-        icone_dechet((Vector2) {x + 26, ly}, (t_type_dechet) t, 0.85f);
-        texte_g(NOM_TYPE[t], x + 42, ly, 22, 0, C_TEXTE);
+        float ly = y + 64 + t * 22;
+        icone_dechet((Vector2) {x + 24, ly}, (t_type_dechet) t, 0.8f);
+        texte_g(NOM_TYPE[t], x + 40, ly, 21, 0, C_TEXTE);
         snprintf(texte, sizeof(texte), "%d", sim->stats.nb_detectes[t]);
-        texte_c(texte, colonnes[0], ly, 22, 1, C_TEXTE);
+        texte_c(texte, colonnes[0], ly, 21, 1, C_TEXTE);
         snprintf(texte, sizeof(texte), "%d", sim->stats.nb_collectes[t]);
-        texte_c(texte, colonnes[1], ly, 22, 1, C_BAT_OK);
+        texte_c(texte, colonnes[1], ly, 21, 1, C_BAT_OK);
         snprintf(texte, sizeof(texte), "%d", nb_dechets_en_attente_type(sim, (t_type_dechet) t));
-        texte_c(texte, colonnes[2], ly, 22, 1, C_TEXTE);
+        texte_c(texte, colonnes[2], ly, 21, 1, C_TEXTE);
     }
     snprintf(texte, sizeof(texte), "Pannes : %d     Recharges : %d", sim->stats.nb_pannes, sim->stats.nb_recharges);
-    texte_g(texte, x + 16, y + 156, 19, 0, C_TEXTE_DOUX);
-    y += 174 + 12;
+    texte_g(texte, x + 14, y + 131, 18, 0, C_TEXTE_DOUX);
+    y += 146 + 10;
 
     /* --- Commandes --- */
-    carte(x, y, w, HAUTEUR_FENETRE - 12 - y);
-    texte_g("Commandes", x + 16, y + 22, 26, 1, C_TEXTE);
-    touche(x + 16, y + 52, "Clic");
-    texte_g("envoyer l'engin sur la case", x + 82, y + 51, 19, 0, C_TEXTE_DOUX);
-    touche(x + 16, y + 82, "ZQSD");
-    texte_g("ou flèches : une case", x + 82, y + 81, 19, 0, C_TEXTE_DOUX);
-    touche(x + 16, y + 112, "Tab");
-    texte_g("changer d'engin", x + 82, y + 111, 19, 0, C_TEXTE_DOUX);
-    touche(x + 16, y + 142, "Échap");
-    texte_g("terminer la partie", x + 82, y + 141, 19, 0, C_TEXTE_DOUX);
+    carte(x, y, w, 114);
+    texte_g("Commandes", x + 14, y + 20, 26, 1, C_TEXTE);
+    touche(x + 14, y + 48, "Clic", x + 80, "y aller");
+    touche(x + 14, y + 74, "ZQSD", x + 80, "une case");
+    touche(x + 14, y + 100, "F11", x + 80, "plein écran");
+    touche(x + 178, y + 48, "Tab", x + 246, "autre engin");
+    touche(x + 178, y + 74, "Échap", x + 246, "terminer");
+    y += 114 + 10;
+
+    /* --- Message du moteur, sous les commandes --- */
+    h = HAUTEUR_FENETRE - 10 - y;
+    carte(x, y, w, h);
+    rect_arrondi(x, y, 5, h, 2.5f, C_VERT_MOYEN);
+    DrawCircleV((Vector2) {x + 24, y + h / 2}, 11, C_VERT_MOYEN);
+    texte_c("i", x + 24, y + h / 2, 18, 1, WHITE);
+    texte_sur_deux_lignes(sim->message, x + 44, y + h / 2 - 11, 22, w - 56, 19, C_TEXTE);
 }
 
 /* ---------- Écrans ---------- */
@@ -874,7 +893,6 @@ void dessiner_simulation(const t_simulation *sim, int souris_x, int souris_y)
     dessiner_drone(&sim->drone, sim->engin_actif == DRONE);   /* en dernier : il vole */
 
     dessiner_bandeau(sim);
-    dessiner_message(sim);
     dessiner_panneau(sim);
 }
 
@@ -903,7 +921,7 @@ static void bouton(float cx, float cy, const char *s)
 
 void dessiner_menu(void)
 {
-    float cx = LARGEUR_FENETRE / 2.0f, y = 330, w = 1040, x = cx - w / 2;
+    float cx = LARGEUR_FENETRE / 2.0f, y = 296, w = 1040, x = cx - w / 2;
     int i;
     static const char *titres[3] = {"Le drone", "Le robot", "Le technicien"};
     static const char *lignes[3][2] = {
@@ -913,9 +931,9 @@ void dessiner_menu(void)
     };
 
     fond_ecran();
-    logo((Vector2) {cx - largeur_texte("EcoBots", 130, 1) / 2 - 62, 160}, 46);
-    texte_c("EcoBots", cx + 34, 160, 130, 1, WHITE);
-    texte_c("Protection d'une réserve naturelle", cx, 250, 34, 0, C_TEXTE_CLAIR);
+    logo((Vector2) {cx - largeur_texte("EcoBots", 130, 1) / 2 - 62, 140}, 46);
+    texte_c("EcoBots", cx + 34, 140, 130, 1, WHITE);
+    texte_c("Protection d'une réserve naturelle", cx, 226, 34, 0, C_TEXTE_CLAIR);
 
     carte(x, y, w, 230);
     for (i = 0; i < 3; i++) {
@@ -932,8 +950,9 @@ void dessiner_menu(void)
     texte_c("Sur une station de recharge, un engin repart à 100 % : 5 secondes s'il est vide, moins sinon.",
             cx, y + 262, 22, 0, C_TEXTE_CLAIR);
 
-    bouton(cx, 680, "Commencer");
-    texte_c("Entrée ou clic pour jouer   ·   Échap pour quitter", cx, 736, 20, 0, C_TEXTE_CLAIR);
+    bouton(cx, 618, "Commencer");
+    texte_c("Entrée ou clic pour jouer   ·   F11 : plein écran ou fenêtre   ·   Échap pour quitter",
+            cx, 674, 20, 0, C_TEXTE_CLAIR);
 }
 
 static void tuile(float x, float y, float w, const char *valeur, const char *legende, Color couleur)
@@ -946,7 +965,7 @@ static void tuile(float x, float y, float w, const char *valeur, const char *leg
 void dessiner_bilan(const t_simulation *sim)
 {
     char texte[96];
-    float cx = LARGEUR_FENETRE / 2.0f, w = 1000, x = cx - w / 2, y = 170, tw = (w - 48 - 3 * 16) / 4;
+    float cx = LARGEUR_FENETRE / 2.0f, w = 1000, x = cx - w / 2, y = 140, tw = (w - 48 - 3 * 16) / 4;
     int t, secondes = sim->stats.nb_ticks / TICKS_PAR_SECONDE, tries = 0, detectes = 0;
 
     for (t = 0; t < NB_TYPES_DECHETS; t++) {
@@ -955,7 +974,7 @@ void dessiner_bilan(const t_simulation *sim)
     }
 
     fond_ecran();
-    texte_c("Bilan de la simulation", cx, 96, 64, 1, WHITE);
+    texte_c("Bilan de la simulation", cx, 76, 64, 1, WHITE);
 
     carte(x, y, w, 420);
     snprintf(texte, sizeof(texte), "%02d:%02d", secondes / 60, secondes % 60);
@@ -986,6 +1005,6 @@ void dessiner_bilan(const t_simulation *sim)
              sim->stats.nb_recharges, charge_totale(&sim->robot), detectes);
     texte_c(texte, cx, y + 384, 21, 0, C_TEXTE_DOUX);
 
-    bouton(cx, 670, "Rejouer");
-    texte_c("Entrée pour rejouer   ·   Échap pour quitter", cx, 730, 20, 0, C_TEXTE_CLAIR);
+    bouton(cx, 614, "Rejouer");
+    texte_c("Entrée pour rejouer   ·   Échap pour quitter", cx, 670, 20, 0, C_TEXTE_CLAIR);
 }

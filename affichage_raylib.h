@@ -5,8 +5,8 @@
  * Ces fonctions LISENT l'état de la simulation (const) mais ne le modifient jamais.
  *
  * Tout est dessiné dans une "fenêtre virtuelle" de LARGEUR_FENETRE x HAUTEUR_FENETRE pixels,
- * agrandie ou réduite automatiquement pour remplir la vraie fenêtre (qu'on peut redimensionner
- * ou mettre en plein écran) : la carte prend toute la place disponible.
+ * agrandie ou réduite automatiquement pour remplir l'écran (le jeu démarre en plein écran,
+ * F11 pour passer en fenêtre) : la carte prend toute la place disponible.
  */
 
 #ifndef AFFICHAGE_RAYLIB_H
@@ -17,12 +17,11 @@
 /* Dimensions de la fenêtre virtuelle */
 #define TAILLE_CASE      32
 #define HAUT_BANDEAU     64                              /* bandeau du haut (titre, temps) */
-#define HAUT_MESSAGE     48                              /* barre de message, sous la carte */
 #define LARGEUR_GRILLE   (NB_COLONNES * TAILLE_CASE)
 #define HAUTEUR_GRILLE   (NB_LIGNES * TAILLE_CASE)
-#define LARGEUR_PANNEAU  400
+#define LARGEUR_PANNEAU  360                             /* panneau d'infos, à droite */
 #define LARGEUR_FENETRE  (LARGEUR_GRILLE + LARGEUR_PANNEAU)
-#define HAUTEUR_FENETRE  (HAUT_BANDEAU + HAUTEUR_GRILLE + HAUT_MESSAGE)
+#define HAUTEUR_FENETRE  (HAUT_BANDEAU + HAUTEUR_GRILLE)
 
 /* À appeler une fois après InitWindow (charge la police), et avant CloseWindow */
 void charger_ressources(void);
