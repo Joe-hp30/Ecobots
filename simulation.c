@@ -567,7 +567,21 @@ int consommation_deplacement(const t_simulation *sim, const t_engin *engin)
     return CONSO_ROBOT_VIDE + CONSO_ROBOT_PAR_DECHET * charge_totale(engin);
 }
 
-/* L'engin s'immobilise DUREE_RECHARGE ticks sur la station ; sa batterie remonte peu à peu. */
+/* Durée (en ticks) pour remonter de "batterie" à 100 % : proportionnelle à ce qui manque.
+ * Batterie vide : DUREE_RECHARGE (5 s) ; à 50 % : 2,5 s ; à 90 % : 0,5 s. Au moins un tick. */
+int duree_recharge(int batterie)
+{
+    int manque = BATTERIE_MAX - batterie;
+    int duree;
+
+    if (manque <= 0) {
+        return 1;
+    }
+    duree = (DUREE_RECHARGE * manque + BATTERIE_MAX - 1) / BATTERIE_MAX;   /* arrondi au-dessus */
+    return duree < 1 ? 1 : duree;
+}
+
+/* L'engin s'immobilise sur la station jusqu'à 100 % ; sa batterie remonte peu à peu. */
 void demarrer_recharge(t_simulation *sim, t_engin *engin)
 {
     char texte[TAILLE_MESSAGE];
@@ -577,11 +591,12 @@ void demarrer_recharge(t_simulation *sim, t_engin *engin)
     }
     engin->etat = EN_RECHARGE;
     engin->a_destination = 0;
-    engin->temps_recharge = DUREE_RECHARGE;
+    engin->duree_recharge = duree_recharge(engin->batterie);
+    engin->temps_recharge = engin->duree_recharge;
     engin->batterie_debut_recharge = engin->batterie;
     sim->stats.nb_recharges++;
-    snprintf(texte, sizeof(texte), "Recharge du %s : %d secondes.", nom_engin(sim, engin),
-             DUREE_RECHARGE / TICKS_PAR_SECONDE);
+    snprintf(texte, sizeof(texte), "Recharge du %s : %d,%d s.", nom_engin(sim, engin),
+             engin->duree_recharge / TICKS_PAR_SECONDE, engin->duree_recharge % TICKS_PAR_SECONDE);
     ecrire_message(sim, texte);
 }
 
@@ -687,7 +702,7 @@ static void mettre_a_jour_engin(t_simulation *sim, t_engin *engin)
         engin->temps_recharge--;
         engin->batterie = engin->batterie_debut_recharge
                         + (BATTERIE_MAX - engin->batterie_debut_recharge)
-                          * (DUREE_RECHARGE - engin->temps_recharge) / DUREE_RECHARGE;
+                          * (engin->duree_recharge - engin->temps_recharge) / engin->duree_recharge;
         if (engin->temps_recharge <= 0) {
             engin->batterie = BATTERIE_MAX;
             engin->etat = OPERATIONNEL;

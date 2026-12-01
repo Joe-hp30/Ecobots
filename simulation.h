@@ -32,7 +32,8 @@
 #define CONSO_DRONE             2   /* le drone vole : 2 % par case */
 #define CONSO_ROBOT_VIDE        1   /* le robot roule à vide : 1 % par case */
 #define CONSO_ROBOT_PAR_DECHET  1   /* + 1 % par case pour chaque déchet transporté */
-#define DUREE_RECHARGE         (5 * TICKS_PAR_SECONDE)   /* une recharge dure 5 secondes */
+#define DUREE_RECHARGE         (5 * TICKS_PAR_SECONDE)   /* recharge complète (0 -> 100 %) : 5 secondes ;
+                                                            plus courte si la batterie n'est pas vide */
 #define SEUIL_BATTERIE_FAIBLE  20   /* en dessous : alerte "batterie faible" */
 
 /* ---------- Types ---------- */
@@ -81,7 +82,7 @@ typedef enum {
 /* État d'un engin */
 typedef enum {
     OPERATIONNEL,    /* pilotable */
-    EN_RECHARGE,     /* immobilisé sur une station pendant DUREE_RECHARGE */
+    EN_RECHARGE,     /* immobilisé sur une station le temps de remonter à 100 % */
     EN_PANNE,        /* batterie vide : attend le technicien */
     TRANSPORTE       /* porté par le technicien jusqu'à une station */
 } t_etat_engin;
@@ -118,6 +119,7 @@ typedef struct {
     t_position destination;
     int attente_pas;               /* ticks avant le prochain pas automatique */
     int temps_recharge;            /* ticks de recharge restants */
+    int duree_recharge;            /* durée totale de la recharge en cours, en ticks */
     int batterie_debut_recharge;   /* niveau au début de la recharge */
 } t_engin;
 
@@ -192,6 +194,7 @@ int faire_apparaitre_dechet(t_simulation *sim);
 
 /* Batteries, recharges et pannes */
 int consommation_deplacement(const t_simulation *sim, const t_engin *engin);
+int duree_recharge(int batterie);   /* ticks pour remonter à 100 % : 5 s si vide, moins sinon */
 void demarrer_recharge(t_simulation *sim, t_engin *engin);
 void declencher_panne(t_simulation *sim, t_engin *engin);
 

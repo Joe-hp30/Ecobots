@@ -223,7 +223,7 @@ static void test_recharge(void)
 {
     t_simulation sim;
 
-    printf("Batteries et recharge de 5 secondes (E3)\n");
+    printf("Batteries et recharge (E3) : 5 s si vide, moins si la batterie est plus haute\n");
     init_simulation(&sim);
     sim.engin_actif = ROBOT;
     placer(&sim.robot, 4, 4);
@@ -238,13 +238,19 @@ static void test_recharge(void)
     VERIFIER(sim.drone.etat == EN_RECHARGE && sim.drone.batterie == 8, "B2  arrivee sur une station : recharge");
     appliquer_commande(&sim, DROITE);
     VERIFIER(position_vaut(sim.drone.pos, 2, 3), "B3  pendant la recharge, l'engin ne bouge pas");
-    attendre_ticks(&sim, DUREE_RECHARGE / 2);
+    VERIFIER(sim.drone.duree_recharge == 46, "B2b a 8 % il manque 92 % : recharge de 4,6 s");
+    attendre_ticks(&sim, sim.drone.duree_recharge / 2);
     VERIFIER(sim.drone.batterie > 40 && sim.drone.batterie < 70, "B4  la batterie remonte peu a peu");
-    attendre_ticks(&sim, DUREE_RECHARGE / 2 - 1);
-    VERIFIER(sim.drone.etat == EN_RECHARGE, "B5  la recharge n'est pas finie avant 5 secondes");
+    attendre_ticks(&sim, sim.drone.duree_recharge - sim.drone.duree_recharge / 2 - 1);
+    VERIFIER(sim.drone.etat == EN_RECHARGE, "B5  la recharge n'est pas finie avant la fin du temps prevu");
     attendre_ticks(&sim, 1);
     VERIFIER(sim.drone.etat == OPERATIONNEL && sim.drone.batterie == BATTERIE_MAX,
-             "B5b au bout de 5 secondes : 100 % et de nouveau pilotable");
+             "B5b au bout du temps prevu : 100 % et de nouveau pilotable");
+
+    VERIFIER(duree_recharge(0) == DUREE_RECHARGE, "B6  batterie vide : recharge de 5 secondes");
+    VERIFIER(duree_recharge(50) == DUREE_RECHARGE / 2, "B7  a 50 % : 2,5 secondes");
+    VERIFIER(duree_recharge(90) == DUREE_RECHARGE / 10, "B8  a 90 % : 0,5 seconde");
+    VERIFIER(duree_recharge(99) >= 1, "B9  presque pleine : au moins un tick");
 }
 
 static void test_technicien(void)
