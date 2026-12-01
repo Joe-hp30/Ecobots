@@ -3,7 +3,8 @@
 # puis met à jour la page de téléchargement « Dernière version » (onglet Releases du dépôt).
 # Lien direct, toujours à jour :
 #   https://github.com/Joe-hp30/Ecobots/releases/latest/download/EcoBots_Windows.zip
-# Si la machine Mac de GitHub n'est pas disponible, la version Windows est publiée quand même.
+# La version Windows est publiée dès qu'elle est prête ; la version Mac s'ajoute ensuite
+# (les machines Mac de GitHub sont parfois longues à se libérer).
 
 name: Compilation
 
@@ -64,16 +65,14 @@ jobs:
           name: EcoBots_macOS
           path: EcoBots_macOS.zip
 
-  publier:
-    needs: [windows, macos]
-    # On publie dès que Windows a réussi, même si la partie Mac a échoué ou n'a pas pu démarrer
-    if: always() && needs.windows.result == 'success'
+  publier-windows:
+    needs: windows
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
-          merge-multiple: true
+          name: EcoBots_Windows
       - name: Déplacer l'étiquette « derniere-version » sur ce commit
         run: |
           git tag -f derniere-version
@@ -89,11 +88,29 @@ jobs:
             Dernière modification : ${{ github.event.head_commit.message || 'compilation lancée à la main' }}
 
             - **Windows** : télécharger `EcoBots_Windows.zip`, l'extraire, double-cliquer sur `ecobots_graphique.exe` (ou `ecobots.exe` pour la console).
-            - **macOS** : télécharger `EcoBots_macOS.zip`, l'extraire, puis clic droit → Ouvrir sur `ecobots_graphique`.
-          artifacts: "EcoBots_*.zip"
-          artifactErrorsFailBuild: false
+            - **macOS** : télécharger `EcoBots_macOS.zip`, l'extraire, puis clic droit → Ouvrir sur `ecobots_graphique`. Ce fichier arrive quelques minutes plus tard, quand GitHub a une machine Mac libre.
+          artifacts: "EcoBots_Windows.zip"
           allowUpdates: true
           removeArtifacts: true
+          replacesArtifacts: true
+          prerelease: false
+          makeLatest: true
+
+  publier-macos:
+    needs: [macos, publier-windows]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: EcoBots_macOS
+      - name: Ajouter la version Mac à la page de téléchargement
+        uses: ncipollo/release-action@v1
+        with:
+          tag: derniere-version
+          artifacts: "EcoBots_macOS.zip"
+          allowUpdates: true
+          omitBodyDuringUpdate: true
+          omitNameDuringUpdate: true
           replacesArtifacts: true
           prerelease: false
           makeLatest: true
