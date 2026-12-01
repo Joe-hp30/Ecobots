@@ -56,7 +56,8 @@ make tests            # tests automatiques du moteur
 - Le robot ramasse les déchets détectés en passant dessus (**3** au maximum, tous types confondus).
   Chaque centre de tri (`P`, `V`, `M`) n'accepte qu'un seul type : il faut trier.
 - **Batteries** (en %) : le drone use 2 % par case ; le robot 1 % à vide, plus 1 % par déchet porté.
-  En arrivant sur une station de recharge, l'engin s'immobilise **5 secondes** et repart à 100 %.
+  En arrivant sur une station de recharge, l'engin s'immobilise jusqu'à remonter à 100 % : **5 secondes**
+  si sa batterie est vide, moins s'il lui en reste (2,5 s à 50 %, 0,5 s à 90 %).
 - **Panne** : à 0 %, l'engin s'arrête sur place. Le technicien (un seul) quitte sa maison, va le chercher
   à pied en contournant les obstacles, le porte jusqu'à la station la plus proche, puis rentre chez lui.
   S'il y a deux pannes, il les traite l'une après l'autre.
@@ -74,6 +75,9 @@ Légende console : `D` drone · `R` robot · `@` technicien · `H` maison · `p`
 `P` `V` `M` centres de tri · `+` station · `#` forêt · `^` falaise · `~` eau · `x` destination.
 Fond rouge = en panne, fond vert = en recharge.
 
+Version graphique : la fenêtre s'ouvre à la taille de l'écran et peut être redimensionnée ou agrandie,
+la carte suit. Anneau blanc = engin piloté, anneau vert = recharge en cours, anneau rouge = panne.
+
 ## Organisation du dépôt
 
 ```
@@ -84,6 +88,7 @@ Ecobots/
 ├── saisie.h/.c           version console : clavier et souris (Windows / macOS / Linux)
 ├── main_raylib.c         version graphique : fenêtre, boucle, clavier et souris (raylib)
 ├── affichage_raylib.h/.c version graphique : dessin de la réserve et du panneau (raylib)
+├── polices.h             police Poppins intégrée au programme (fichier généré, licence dans docs/polices)
 ├── tests.c               tests automatiques du moteur
 ├── Makefile              compilation macOS / Linux
 ├── CMakeLists.txt        compilation Windows (CLion), télécharge raylib si besoin
@@ -109,7 +114,7 @@ changent, comme le demande le sujet (séparation moteur / IHM).
 - [x] Obstacles naturels variés : forêts, falaises, plans d'eau
 - [x] Temps réel et déplacement au clic (plus court chemin)
 - [x] Extension E2 : types de déchets, centres de tri, statistiques par type
-- [x] Extension E3 : batteries, recharge de 5 s, pannes et technicien
+- [x] Extension E3 : batteries, recharge (5 s si vide, moins sinon), pannes et technicien
 - [x] Mode graphique raylib
 - [x] Tests automatiques du moteur (`make tests`)
 - [ ] Extension E1 : génération aléatoire de la réserve

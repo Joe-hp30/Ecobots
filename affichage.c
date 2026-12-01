@@ -99,7 +99,8 @@ void afficher_regles(void)
     printf("  puis les trie : chaque centre (P, V, M) n'accepte qu'un type de dechet.\n");
     printf("- Batteries : le drone use %d %% par case ; le robot %d %% a vide, + %d %% par dechet porte.\n",
            CONSO_DRONE, CONSO_ROBOT_VIDE, CONSO_ROBOT_PAR_DECHET);
-    printf("  Sur une station (+), un engin se recharge a 100 %% en %d secondes.\n",
+    printf("  Sur une station (+), un engin remonte a 100 %% : %d secondes s'il est vide,\n"
+           "  moins s'il lui reste de la batterie (a 50 %% : moitie moins).\n",
            DUREE_RECHARGE / TICKS_PAR_SECONDE);
     printf("- Batterie vide = panne. Le technicien (@) sort de sa maison (H), va chercher l'engin,\n");
     printf("  le porte jusqu'a la station la plus proche, puis rentre chez lui.\n\n");
