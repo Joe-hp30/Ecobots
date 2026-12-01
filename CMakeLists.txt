@@ -27,7 +27,7 @@ if (ECOBOTS_GRAPHIQUE)
         FetchContent_MakeAvailable(raylib)
     endif ()
 
-    add_executable(ecobots_graphique main_raylib.c simulation.c affichage_raylib.c)
+    add_executable(ecobots_graphique WIN32 main_raylib.c simulation.c affichage_raylib.c)
     target_link_libraries(ecobots_graphique raylib)
     if (APPLE)
         target_link_libraries(ecobots_graphique "-framework OpenGL" "-framework Cocoa"
