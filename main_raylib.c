@@ -11,8 +11,9 @@
  *   IsMouseButtonPressed (clic gauche) ; position_souris() convertit la souris dans la fenêtre agrandie.
  *
  * Fenêtre : SetConfigFlags, InitWindow, GetCurrentMonitor, GetMonitorWidth, GetMonitorHeight,
- *   SetWindowSize, SetWindowPosition, SetWindowMinSize. Elle s'ouvre aussi grande que l'écran
- *   le permet, et on peut la redimensionner ou l'agrandir : le dessin suit.
+ *   SetWindowSize, SetWindowPosition, SetWindowMinSize, ToggleBorderlessWindowed.
+ *   Le jeu démarre en plein écran ; F11 passe en fenêtre (redimensionnable) et inversement.
+ *   Le dessin s'adapte toujours à la taille disponible.
  */
 
 #include <stdlib.h>
@@ -66,7 +67,7 @@ static void traiter_saisies(t_simulation *sim)
     }
 }
 
-/* Ouvre la fenêtre à 90 % de l'écran (en gardant les proportions), centrée */
+/* Prépare une fenêtre à 90 % de l'écran (pour quand on quitte le plein écran), puis passe en plein écran */
 static void ouvrir_fenetre(void)
 {
     int ecran, largeur_ecran, hauteur_ecran, largeur, hauteur;
@@ -89,6 +90,7 @@ static void ouvrir_fenetre(void)
         SetWindowPosition((largeur_ecran - largeur) / 2, (hauteur_ecran - hauteur) / 2);
     }
     SetWindowMinSize(LARGEUR_FENETRE / 3, HAUTEUR_FENETRE / 3);
+    ToggleBorderlessWindowed();   /* plein écran (sans changer la résolution de l'écran) */
 }
 
 int main(void)
@@ -108,6 +110,10 @@ int main(void)
     SetTargetFPS(60);
 
     while (!fin && !WindowShouldClose()) {
+        if (IsKeyPressed(KEY_F11)) {
+            ToggleBorderlessWindowed();   /* plein écran <-> fenêtre */
+        }
+
         /* ----- Mise à jour ----- */
         switch (ecran) {
             case ECRAN_MENU:

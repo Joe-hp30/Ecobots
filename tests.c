@@ -219,6 +219,76 @@ static void test_apparition(void)
     VERIFIER(sim.stats.nb_apparus > 10, "A4  des dechets apparaissent avec le temps");
 }
 
+static void test_equilibre_dechets(void)
+{
+    t_simulation sim;
+    int t, au_sol, maxi = 0, apres_une_minute = 0;
+
+    printf("Apparition equilibree des dechets\n");
+    VERIFIER(proba_apparition(0) == PROBA_RATTRAPAGE, "Q1  peu de dechets au sol : ils apparaissent vite");
+    VERIFIER(proba_apparition(MIN_DECHETS_AU_SOL) <= PROBA_APPARITION
+             && proba_apparition(MAX_DECHETS_AU_SOL - 1) < proba_apparition(MIN_DECHETS_AU_SOL),
+             "Q2  plus il y a de dechets au sol, moins il en apparait");
+    VERIFIER(proba_apparition(MAX_DECHETS_AU_SOL) == 0, "Q3  au-dela du maximum, plus aucun n'apparait");
+
+    init_simulation(&sim);
+    for (t = 0; t < 10 * 60 * TICKS_PAR_SECONDE; t++) {   /* 10 minutes sans rien ramasser */
+        avancer_temps(&sim);
+        au_sol = nb_dechets_au_sol(&sim);
+        if (au_sol > maxi) {
+            maxi = au_sol;
+        }
+        if (t == 60 * TICKS_PAR_SECONDE) {
+            apres_une_minute = au_sol;
+        }
+    }
+    VERIFIER(apres_une_minute >= MIN_DECHETS_AU_SOL, "Q4  au bout d'une minute, il y a deja des dechets");
+    VERIFIER(maxi <= MAX_DECHETS_AU_SOL, "Q5  jamais plus de MAX_DECHETS_AU_SOL dechets au sol");
+}
+
+static void test_trajets(void)
+{
+    t_simulation sim;
+    int t, passe_station = 0;
+
+    printf("Trajets automatiques\n");
+    init_simulation(&sim);
+    placer(&sim.drone, 2, 2);
+    VERIFIER(definir_destination(&sim, 2, 4) == 1, "C1  trajet de part et d'autre d'une station");
+    for (t = 0; t < 100 && sim.drone.a_destination; t++) {
+        avancer_temps(&sim);
+        if (position_vaut(sim.drone.pos, 2, 3)) {
+            passe_station = 1;
+        }
+    }
+    VERIFIER(!passe_station && position_vaut(sim.drone.pos, 2, 4) && sim.drone.etat == OPERATIONNEL,
+             "C2  le trajet contourne la station (pas de recharge en chemin)");
+
+    init_simulation(&sim);
+    placer(&sim.drone, 2, 2);
+    VERIFIER(definir_destination(&sim, 2, 3) == 1, "C3  on peut toujours aller SUR une station");
+
+    init_simulation(&sim);
+    sim.engin_actif = ROBOT;
+    placer(&sim.robot, 1, 0);
+    sim.robot.charge[PLASTIQUE] = 1;   /* il le viderait s'il passait sur le centre plastique (1, 1) */
+    VERIFIER(definir_destination(&sim, 1, 2) == 1, "C4  trajet de part et d'autre d'un centre de tri");
+    for (t = 0; t < 100 && sim.robot.a_destination; t++) {
+        avancer_temps(&sim);
+    }
+    VERIFIER(sim.robot.charge[PLASTIQUE] == 1 && position_vaut(sim.robot.pos, 1, 2),
+             "C5  le trajet contourne le centre de tri");
+
+    init_simulation(&sim);
+    placer(&sim.drone, 4, 4);
+    sim.drone.batterie = 10;   /* 5 cases de vol */
+    VERIFIER(definir_destination(&sim, 4, 30) == 0 && !sim.drone.a_destination,
+             "C6  batterie insuffisante : le clic ne lance pas le trajet");
+    VERIFIER(definir_destination(&sim, 4, 8) == 1, "C7  trajet court possible avec la meme batterie");
+    sim.drone.a_destination = 0;
+    VERIFIER(definir_destination(&sim, 4, 9) == 0, "C8  arriver a 0 % hors station est refuse");
+}
+
 static void test_recharge(void)
 {
     t_simulation sim;
@@ -334,6 +404,8 @@ int main(void)
     test_detection();
     test_tri();
     test_apparition();
+    test_equilibre_dechets();
+    test_trajets();
     test_recharge();
     test_technicien();
     test_commandes();
