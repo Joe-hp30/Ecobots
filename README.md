@@ -35,7 +35,7 @@ make graphique        # version graphique (raylib)
 make tests            # tests automatiques du moteur
 ```
 
-- Version console : agrandir la fenêtre du Terminal à au moins **125 colonnes × 23 lignes**.
+- Version console : agrandir la fenêtre du Terminal à au moins **125 colonnes × 29 lignes**.
   Quitter avec Échap (si le Terminal se comporte bizarrement après un plantage, taper `reset`).
 
 ### Version graphique sur Mac : installer raylib (une seule fois)
