@@ -14,7 +14,7 @@
 
 /* ---------- Constantes : réserve et temps ---------- */
 
-#define NB_LIGNES            20   /* hauteur de la grille */
+#define NB_LIGNES            26   /* hauteur de la grille */
 #define NB_COLONNES          40   /* largeur de la grille */
 #define MAX_DECHETS          80   /* nombre max de déchets en même temps */
 #define MAX_ESSAIS_CASE     100   /* essais max pour trouver une case libre au hasard */

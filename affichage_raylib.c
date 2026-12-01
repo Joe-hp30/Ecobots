@@ -75,18 +75,36 @@ static const char *NOM_TYPE[NB_TYPES_DECHETS] = {"Plastique", "Verre", "Métal"}
 
 static Camera2D camera = {{0.0f, 0.0f}, {0.0f, 0.0f}, 0.0f, 1.0f};
 
+/* La largeur virtuelle est fixe. Si l'écran est plus haut que la fenêtre virtuelle, on garde toute
+ * la largeur et c'est le bandeau du haut qui grandit pour combler : plus de bordure.
+ * (Au-delà de BANDEAU_MAX, sur un écran très haut, il reste de petites bandes en haut et en bas.) */
+#define BANDEAU_MAX 130
+static float bandeau = HAUT_BANDEAU;                /* hauteur réelle du bandeau */
+static float hauteur_virtuelle = HAUTEUR_FENETRE;   /* bandeau + carte */
+
 void commencer_dessin(void)
 {
-    float zx = (float) GetScreenWidth() / LARGEUR_FENETRE;
-    float zy = (float) GetScreenHeight() / HAUTEUR_FENETRE;
+    float sw = (float) GetScreenWidth(), sh = (float) GetScreenHeight();
+    float zx = sw / LARGEUR_FENETRE, zy = sh / HAUTEUR_FENETRE;
 
-    camera.zoom = (zx < zy) ? zx : zy;
-    if (camera.zoom <= 0.0f) {
-        camera.zoom = 1.0f;
+    if (zx <= 0.0f || zy <= 0.0f) {
+        zx = zy = 1.0f;
     }
-    /* centrée : bandes sombres sur les côtés si les proportions ne collent pas */
-    camera.offset.x = (GetScreenWidth() - LARGEUR_FENETRE * camera.zoom) / 2.0f;
-    camera.offset.y = (GetScreenHeight() - HAUTEUR_FENETRE * camera.zoom) / 2.0f;
+    camera.offset.x = camera.offset.y = 0.0f;
+    if (zx <= zy) {             /* écran plus "haut" que la fenêtre virtuelle : toute la largeur */
+        camera.zoom = zx;
+        bandeau = sh / zx - HAUTEUR_GRILLE;
+        if (bandeau > BANDEAU_MAX) {
+            bandeau = BANDEAU_MAX;
+        }
+        hauteur_virtuelle = bandeau + HAUTEUR_GRILLE;
+        camera.offset.y = (sh - hauteur_virtuelle * zx) / 2.0f;
+    } else {                    /* écran plus large : toute la hauteur, petites bandes sur les côtés */
+        camera.zoom = zy;
+        bandeau = HAUT_BANDEAU;
+        hauteur_virtuelle = HAUTEUR_FENETRE;
+        camera.offset.x = (sw - LARGEUR_FENETRE * zy) / 2.0f;
+    }
 
     BeginDrawing();
     ClearBackground(C_FOND_ECRAN);   /* bandes autour, si l'écran n'a pas les mêmes proportions */
@@ -238,7 +256,7 @@ static unsigned int hasard_case(int lig, int col, unsigned int sel)
 /* ---------- Coordonnées ---------- */
 
 static float ecran_x(int col) { return (float) (col * TAILLE_CASE); }
-static float ecran_y(int lig) { return (float) (HAUT_BANDEAU + lig * TAILLE_CASE); }
+static float ecran_y(int lig) { return bandeau + (float) (lig * TAILLE_CASE); }
 
 static Vector2 centre_case(t_position p)
 {
@@ -249,10 +267,10 @@ int souris_vers_case(int x, int y, t_position *p)
 {
     int lig, col;
 
-    if (p == NULL || x < 0 || y < HAUT_BANDEAU || x >= LARGEUR_GRILLE) {
+    if (p == NULL || x < 0 || y < bandeau || x >= LARGEUR_GRILLE) {
         return 0;
     }
-    lig = (y - HAUT_BANDEAU) / TAILLE_CASE;
+    lig = (int) ((y - bandeau) / TAILLE_CASE);
     col = x / TAILLE_CASE;
     if (!est_dans_grille(lig, col)) {
         return 0;
@@ -657,17 +675,21 @@ static void dessiner_bandeau(const t_simulation *sim)
 {
     char texte[48];
     int secondes = sim->stats.nb_ticks / TICKS_PAR_SECONDE;
-    float x;
+    float x, cy = bandeau / 2.0f, k = bandeau / HAUT_BANDEAU;
 
-    DrawRectangleRec((Rectangle) {0, 0, LARGEUR_FENETRE, HAUT_BANDEAU}, C_VERT_FONCE);
-    logo((Vector2) {34, 32}, 18);
-    texte_g("EcoBots", 62, 32, 36, 1, WHITE);
-    texte_g("Protection d'une réserve naturelle", 66 + largeur_texte("EcoBots", 36, 1), 34, 22, 0, C_TEXTE_CLAIR);
+    if (k > 1.4f) {
+        k = 1.4f;   /* le titre grandit un peu avec le bandeau */
+    }
+    DrawRectangleRec((Rectangle) {0, 0, LARGEUR_FENETRE, bandeau}, C_VERT_FONCE);
+    logo((Vector2) {18 + 16 * k, cy}, 18 * k);
+    texte_g("EcoBots", 26 + 36 * k, cy, 36 * k, 1, WHITE);
+    texte_g("Protection d'une réserve naturelle", 32 + 36 * k + largeur_texte("EcoBots", 36 * k, 1), cy + 2,
+            22 * k, 0, C_TEXTE_CLAIR);
 
     snprintf(texte, sizeof(texte), "%02d:%02d", secondes / 60, secondes % 60);
-    pastille(LARGEUR_FENETRE - 18, 32, texte, 26, C_VERT_MOYEN, WHITE, &x);
+    pastille(LARGEUR_FENETRE - 18, cy, texte, 26, C_VERT_MOYEN, WHITE, &x);
     snprintf(texte, sizeof(texte), "Pilote : %s", sim->engin_actif == DRONE ? "drone" : "robot");
-    pastille(x - 10, 32, texte, 22, sim->engin_actif == DRONE ? C_DRONE : C_ROBOT, WHITE, NULL);
+    pastille(x - 10, cy, texte, 22, sim->engin_actif == DRONE ? C_DRONE : C_ROBOT, WHITE, NULL);
 }
 
 static void carte(float x, float y, float w, float h)
@@ -769,13 +791,17 @@ static void dessiner_panneau(const t_simulation *sim)
 {
     const t_technicien *tech = &sim->technicien;
     const char *cible = (tech->cible == DRONE) ? "drone" : "robot";
-    float x0 = LARGEUR_GRILLE, x = x0 + 12, w = LARGEUR_PANNEAU - 24, y = HAUT_BANDEAU + 10, h;
+    float x0 = LARGEUR_GRILLE, x = x0 + 12, w = LARGEUR_PANNEAU - 24, y = bandeau + 10, h;
+    /* Si le panneau est plus haut que nécessaire, on espace un peu les cartes (et le message prend le reste) */
+    float ecart = 10 + (HAUTEUR_GRILLE - (184 + 62 + 146 + 114 + 80) - 60) / 6.0f;
     float colonnes[3];
     char texte[96];
     Color point;
     int t, k, slot;
 
-    DrawRectangleRec((Rectangle) {x0, HAUT_BANDEAU, LARGEUR_PANNEAU, HAUTEUR_FENETRE - HAUT_BANDEAU}, C_PANNEAU);
+    if (ecart < 10) ecart = 10;
+    if (ecart > 24) ecart = 24;
+    DrawRectangleRec((Rectangle) {x0, bandeau, LARGEUR_PANNEAU, HAUTEUR_GRILLE}, C_PANNEAU);
 
     /* --- Engins --- */
     carte(x, y, w, 184);
@@ -795,7 +821,7 @@ static void dessiner_panneau(const t_simulation *sim)
     }
     snprintf(texte, sizeof(texte), "%d / %d", charge_totale(&sim->robot), CAPACITE_ROBOT);
     texte_d(texte, x + w - 14, y + 168, 22, 1, charge_totale(&sim->robot) == CAPACITE_ROBOT ? C_BAT_MOYEN : C_TEXTE);
-    y += 184 + 10;
+    y += 184 + ecart;
 
     /* --- Technicien --- */
     carte(x, y, w, 62);
@@ -809,7 +835,7 @@ static void dessiner_panneau(const t_simulation *sim)
     }
     DrawCircleV((Vector2) {x + 60, y + 44}, 4.5f, point);
     texte_g(texte, x + 71, y + 44, 19, 0, C_TEXTE_DOUX);
-    y += 62 + 10;
+    y += 62 + ecart;
 
     /* --- Déchets --- */
     carte(x, y, w, 146);
@@ -833,7 +859,7 @@ static void dessiner_panneau(const t_simulation *sim)
     }
     snprintf(texte, sizeof(texte), "Pannes : %d     Recharges : %d", sim->stats.nb_pannes, sim->stats.nb_recharges);
     texte_g(texte, x + 14, y + 131, 18, 0, C_TEXTE_DOUX);
-    y += 146 + 10;
+    y += 146 + ecart;
 
     /* --- Commandes --- */
     carte(x, y, w, 114);
@@ -843,15 +869,19 @@ static void dessiner_panneau(const t_simulation *sim)
     touche(x + 14, y + 100, "F11", x + 80, "plein écran");
     touche(x + 178, y + 48, "Tab", x + 246, "autre engin");
     touche(x + 178, y + 74, "Échap", x + 246, "terminer");
-    y += 114 + 10;
+    y += 114 + ecart;
 
     /* --- Message du moteur, sous les commandes --- */
-    h = HAUTEUR_FENETRE - 10 - y;
+    h = hauteur_virtuelle - 10 - y;
     carte(x, y, w, h);
-    rect_arrondi(x, y, 5, h, 2.5f, C_VERT_MOYEN);
-    DrawCircleV((Vector2) {x + 24, y + h / 2}, 11, C_VERT_MOYEN);
-    texte_c("i", x + 24, y + h / 2, 18, 1, WHITE);
-    texte_sur_deux_lignes(sim->message, x + 44, y + h / 2 - 11, 22, w - 56, 19, C_TEXTE);
+    if (h > 110) {   /* assez de place : un titre, puis le message juste dessous */
+        texte_g("Message", x + 14, y + 20, 26, 1, C_TEXTE);
+        h = 74;
+        y += 32;
+    }
+    DrawCircleV((Vector2) {x + 26, y + h / 2}, 11, C_VERT_MOYEN);
+    texte_c("i", x + 26, y + h / 2, 18, 1, WHITE);
+    texte_sur_deux_lignes(sim->message, x + 46, y + h / 2 - 12, 24, w - 58, 21, C_TEXTE);
 }
 
 /* ---------- Écrans ---------- */
@@ -896,16 +926,25 @@ void dessiner_simulation(const t_simulation *sim, int souris_x, int souris_y)
     dessiner_panneau(sim);
 }
 
+/* Les écrans d'accueil et de bilan sont prévus pour 704 px de haut : on les centre verticalement */
+#define HAUTEUR_ACCUEIL 704
+static void centrer_accueil(void)
+{
+    EndMode2D();
+    camera.offset.y += (hauteur_virtuelle - HAUTEUR_ACCUEIL) / 2.0f * camera.zoom;
+    BeginMode2D(camera);
+}
+
 /* Fond des écrans d'accueil et de bilan : vert sombre avec quelques cercles qui dérivent */
 static void fond_ecran(void)
 {
     float t = temps();
     int i;
 
-    DrawRectangleRec((Rectangle) {0, 0, LARGEUR_FENETRE, HAUTEUR_FENETRE}, C_VERT_FONCE);
+    DrawRectangleRec((Rectangle) {0, 0, LARGEUR_FENETRE, hauteur_virtuelle}, C_VERT_FONCE);
     for (i = 0; i < 9; i++) {
         float cx = (float) ((i * 397) % LARGEUR_FENETRE) + 30.0f * sinf(t * 0.3f + i);
-        float cy = (float) ((i * 241) % HAUTEUR_FENETRE) + 20.0f * cosf(t * 0.25f + i * 2);
+        float cy = (float) ((i * 241) % (int) hauteur_virtuelle) + 20.0f * cosf(t * 0.25f + i * 2);
         DrawCircleV((Vector2) {cx, cy}, 60.0f + (float) (i % 4) * 45.0f, Fade(WHITE, 0.035f));
     }
 }
@@ -931,6 +970,7 @@ void dessiner_menu(void)
     };
 
     fond_ecran();
+    centrer_accueil();
     logo((Vector2) {cx - largeur_texte("EcoBots", 130, 1) / 2 - 62, 140}, 46);
     texte_c("EcoBots", cx + 34, 140, 130, 1, WHITE);
     texte_c("Protection d'une réserve naturelle", cx, 226, 34, 0, C_TEXTE_CLAIR);
@@ -974,6 +1014,7 @@ void dessiner_bilan(const t_simulation *sim)
     }
 
     fond_ecran();
+    centrer_accueil();
     texte_c("Bilan de la simulation", cx, 76, 64, 1, WHITE);
 
     carte(x, y, w, 420);
