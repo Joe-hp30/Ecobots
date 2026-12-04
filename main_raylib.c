@@ -127,6 +127,10 @@ int main(void)
                 break;
 
             case ECRAN_JEU:
+                if (IsKeyPressed(KEY_V)) {
+                    basculer_vue();
+                }
+                mettre_a_jour_camera(&sim);   /* zoom, déplacement de la vue, suivi de l'engin */
                 traiter_saisies(&sim);
                 temps_accumule += GetFrameTime();
                 while (temps_accumule >= duree_tick && sim.en_cours) {

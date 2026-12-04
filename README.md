@@ -83,12 +83,18 @@ make tests            # tests automatiques du moteur
 | Passer du drone au robot | Tab | Tab |
 | Terminer et voir le bilan | Échap | Échap |
 | Plein écran / fenêtre | — | F11 |
+| Zoomer / dézoomer la carte | — | Molette |
+| Déplacer la vue | — | Clic droit maintenu (ou clic sur la mini-carte) |
+| Revenir sur l'engin piloté | — | Espace |
+| Changer de vue (Factorio / carte entière) | — | V |
 
 Légende console : `D` drone · `R` robot · `@` technicien · `H` maison · `p` `v` `m` déchets ·
 `P` `V` `M` centres de tri · `+` station · `#` forêt · `^` falaise · `~` eau · `x` destination.
 Fond rouge = en panne, fond vert = en recharge.
 
-Version graphique : le jeu démarre en plein écran (F11 pour passer en fenêtre redimensionnable),
+Version graphique : vue « à la Factorio » par défaut — la caméra suit l'engin piloté, le terrain est
+dessiné avec des formes naturelles (lacs, forêts, montagnes en relief) et une mini-carte montre toute la
+réserve. La touche V revient à l'ancienne vue (carte entière, case par case). Le jeu démarre en plein écran (F11 pour passer en fenêtre redimensionnable),
 la carte prend toute la place disponible. Anneau blanc = engin piloté, anneau vert = recharge en cours, anneau rouge = panne.
 
 ## Organisation du dépôt
