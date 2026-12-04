@@ -35,6 +35,11 @@ void dessiner_menu(void);
 void dessiner_simulation(const t_simulation *sim, int souris_x, int souris_y);
 void dessiner_bilan(const t_simulation *sim);
 
+/* Vue « Factorio » (par défaut) : la caméra suit l'engin piloté, molette = zoom, clic droit = déplacer,
+ * Espace = recentrer, clic sur la mini-carte = y aller. À appeler à chaque image pendant le jeu. */
+void mettre_a_jour_camera(const t_simulation *sim);
+void basculer_vue(void);   /* touche V : vue « Factorio » <-> ancienne vue (carte entière) */
+
 /* Position de la souris dans la fenêtre virtuelle (à donner aux fonctions ci-dessous) */
 void position_souris(int *x, int *y);
 
