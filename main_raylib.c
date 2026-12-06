@@ -64,8 +64,12 @@ static void traiter_saisies(t_simulation *sim)
     if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
         int x, y;
         position_souris(&x, &y);
-        if (souris_vers_case(x, y, &cible)) {
-            definir_destination(sim, cible.lig, cible.col);
+        if (bouton_sous_souris(x, y) == BOUTON_AUTO) {
+            appliquer_commande(sim, MODE_AUTO);              /* bouton « Mode auto » du panneau */
+        } else if (bouton_sous_souris(x, y) == BOUTON_SON) {
+            basculer_son();                                  /* bouton « Son » du panneau */
+        } else if (souris_vers_case(x, y, &cible)) {
+            definir_destination(sim, cible.lig, cible.col);  /* clic sur la carte : y envoyer l'engin */
         }
     }
 }

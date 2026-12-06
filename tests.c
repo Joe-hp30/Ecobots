@@ -314,10 +314,10 @@ static void test_pollution(void)
     for (i = 0; i < sim.nb_dechets; i++) {
         sim.dechets[i].actif = 0;   /* tout est ramasse */
     }
-    for (t = 0; t < 10 * TICKS_NETTOYAGE; t++) {
+    for (t = 0; t < 10 * TICKS_DESCENTE; t++) {
         avancer_temps(&sim);
     }
-    VERIFIER(sim.pollution < 500, "N5  sans vieux dechets, la nature se remet peu a peu");
+    VERIFIER(sim.pollution < 500, "N5  quand on ramasse, la pollution redescend");
 
     sim.pollution = POLLUTION_MAX - 1;
     for (i = 0; i < 8; i++) {
