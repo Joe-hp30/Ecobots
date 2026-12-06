@@ -63,6 +63,13 @@ make tests            # tests automatiques du moteur
   tant que le drone ne les a pas détectés : il doit passer sur leur case ou sur une des 8 voisines.
   L'apparition s'équilibre toute seule : rapide quand il y a moins de 4 déchets au sol, de plus en plus
   rare ensuite, et plus aucune au-delà de 12. Un nouveau déchet apparaît de préférence loin des autres.
+- **Pollution** : un déchet resté plus de 45 s au sol pollue la réserve (+0,1 % toutes les 5 s par déchet).
+  La nature se remet lentement quand on ramasse (-0,1 % toutes les 2,5 s). Alertes à 50 % et 80 %.
+- **Mode automatique** (touche A) : le drone part scanner les zones qu'il n'a pas vues depuis longtemps,
+  le robot ramasse le déchet repéré le plus proche et va le trier ; tous deux rentrent se recharger à temps.
+  On peut toujours cliquer pour donner un ordre.
+- **Sons** (version graphique) : détection, ramassage, tri, recharge, panne, trajet refusé, alerte pollution.
+  Ils sont fabriqués par le programme (aucun fichier audio). Touche M pour couper le son.
 - Trajet au clic : l'engin prend le plus court chemin **sans passer** sur une station ni un centre de tri
   (sauf si c'est la destination). Le clic est refusé si la batterie ne suffit pas pour arriver.
 - Le robot ramasse les déchets détectés en passant dessus (**3** au maximum, tous types confondus).
@@ -87,6 +94,8 @@ make tests            # tests automatiques du moteur
 | Déplacer la vue | — | Clic droit maintenu (ou clic sur la mini-carte) |
 | Revenir sur l'engin piloté | — | Espace |
 | Changer de vue (Factorio / carte entière) | — | V |
+| Mode automatique (oui / non) | A | A |
+| Couper / remettre le son | — | M |
 
 Légende console : `D` drone · `R` robot · `@` technicien · `H` maison · `p` `v` `m` déchets ·
 `P` `V` `M` centres de tri · `+` station · `#` forêt · `^` falaise · `~` eau · `x` destination.

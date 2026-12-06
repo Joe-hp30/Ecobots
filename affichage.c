@@ -61,7 +61,7 @@ static void symbole(const char *couleur, char c)
 
 void affichage_initialiser(void)
 {
-    static char tampon[1 << 16];
+    static char tampon[65536];
 
     /* Gros tampon : chaque image est envoyée d'un bloc, donc sans scintillement */
     setvbuf(stdout, tampon, _IOFBF, sizeof(tampon));
@@ -130,28 +130,53 @@ int ecran_vers_case(int x, int y, t_position *p)
     return 1;
 }
 
+/* 1 si la position p est la case (lig, col) */
+static int est_ici(t_position p, int lig, int col)
+{
+    return p.lig == lig && p.col == col;
+}
+
+/* Couleur d'un engin selon son état : sa couleur normale, vert en recharge, rouge en panne */
+static const char *couleur_engin(const t_engin *engin, const char *couleur_normale)
+{
+    if (engin->etat == OPERATIONNEL) {
+        return couleur_normale;
+    }
+    if (engin->etat == EN_RECHARGE) {
+        return C_RECHARGE;
+    }
+    return C_PANNE;
+}
+
 /* Affiche une case en choisissant ce qu'il y a de plus important à montrer */
 static void afficher_case(const t_simulation *sim, int lig, int col)
 {
     const t_technicien *tech = &sim->technicien;
-    const t_engin *pilote = (sim->engin_actif == DRONE) ? &sim->drone : &sim->robot;
-    t_position ici = {lig, col};
+    const t_engin *pilote;
     t_case terrain = sim->grille[lig][col];
-    int i;
+    int i = indice_dechet_en(sim, lig, col);   /* -1 s'il n'y a pas de déchet ici */
+    int dechet_visible = (i != -1 && sim->dechets[i].detecte);
 
-#define ICI(p) ((p).lig == ici.lig && (p).col == ici.col)
+    if (sim->engin_actif == DRONE) {
+        pilote = &sim->drone;
+    } else {
+        pilote = &sim->robot;
+    }
 
-    if (tech->etat != A_LA_MAISON && ICI(tech->pos)) {
-        symbole(tech->etat == RAMENE ? C_PANNE : C_TECH, '@');
-    } else if (ICI(sim->drone.pos) && (!ICI(sim->robot.pos) || sim->engin_actif == DRONE)) {
-        symbole(sim->drone.etat == OPERATIONNEL ? C_DRONE
-                : sim->drone.etat == EN_RECHARGE ? C_RECHARGE : C_PANNE, 'D');
-    } else if (ICI(sim->robot.pos)) {
-        symbole(sim->robot.etat == OPERATIONNEL ? C_ROBOT
-                : sim->robot.etat == EN_RECHARGE ? C_RECHARGE : C_PANNE, 'R');
-    } else if (pilote->a_destination && ICI(pilote->destination)) {
+    if (tech->etat != A_LA_MAISON && est_ici(tech->pos, lig, col)) {
+        if (tech->etat == RAMENE) {
+            symbole(C_PANNE, '@');
+        } else {
+            symbole(C_TECH, '@');
+        }
+    } else if (est_ici(sim->drone.pos, lig, col)
+               && (!est_ici(sim->robot.pos, lig, col) || sim->engin_actif == DRONE)) {
+        symbole(couleur_engin(&sim->drone, C_DRONE), 'D');
+    } else if (est_ici(sim->robot.pos, lig, col)) {
+        symbole(couleur_engin(&sim->robot, C_ROBOT), 'R');
+    } else if (pilote->a_destination && est_ici(pilote->destination, lig, col)) {
         symbole(C_DESTINATION, 'x');
-    } else if ((i = indice_dechet_en(sim, lig, col)) != -1 && sim->dechets[i].detecte) {
+    } else if (dechet_visible) {
         symbole(C_DECHET[sim->dechets[i].type], LETTRE_DECHET[sim->dechets[i].type]);
     } else if (est_centre(terrain)) {
         symbole(C_CENTRE[type_du_centre(terrain)], LETTRE_CENTRE[type_du_centre(terrain)]);
@@ -165,7 +190,6 @@ static void afficher_case(const t_simulation *sim, int lig, int col)
             default:      symbole(C_LIBRE, '.'); break;
         }
     }
-#undef ICI
 }
 
 /* Jauge de batterie de 10 traits, rouge sous le seuil d'alerte */
@@ -174,9 +198,17 @@ static void afficher_jauge(int batterie)
     int i, pleins = (batterie + 9) / 10;
 
     printf("[");
-    changer_couleur(batterie <= SEUIL_BATTERIE_FAIBLE ? C_ALERTE : C_STATION);
+    if (batterie <= SEUIL_BATTERIE_FAIBLE) {
+        changer_couleur(C_ALERTE);
+    } else {
+        changer_couleur(C_STATION);
+    }
     for (i = 0; i < 10; i++) {
-        printf(i < pleins ? "|" : " ");
+        if (i < pleins) {
+            printf("|");
+        } else {
+            printf(" ");
+        }
     }
     printf("%s] %3d %%", DEFAUT, batterie);
 }
@@ -204,7 +236,11 @@ static void afficher_etat_engin(const t_engin *engin)
 static void afficher_etat_technicien(const t_simulation *sim)
 {
     const t_technicien *tech = &sim->technicien;
-    const char *engin = (tech->cible == DRONE) ? "drone" : "robot";
+    const char *engin = "robot";
+
+    if (tech->cible == DRONE) {
+        engin = "drone";
+    }
 
     switch (tech->etat) {
         case A_LA_MAISON:
@@ -237,8 +273,12 @@ static void afficher_ligne_panneau(const t_simulation *sim, int ligne)
     printf("  ");
     switch (ligne) {
         case 0:
-            printf("Temps %02d:%02d    Pilote : %s", secondes / 60, secondes % 60,
-                   sim->engin_actif == DRONE ? "DRONE" : "ROBOT");
+            printf("Temps %02d:%02d    Pilote : ", secondes / 60, secondes % 60);
+            if (sim->engin_actif == DRONE) {
+                printf("DRONE");
+            } else {
+                printf("ROBOT");
+            }
             break;
         case 2:  printf("Drone  "); afficher_etat_engin(&sim->drone); break;
         case 3:  printf("Robot  "); afficher_etat_engin(&sim->robot); break;
@@ -255,9 +295,16 @@ static void afficher_ligne_panneau(const t_simulation *sim, int ligne)
         case 10: afficher_ligne_type(sim, VERRE); break;
         case 11: afficher_ligne_type(sim, METAL); break;
         case 12: printf("Pannes : %d   Recharges : %d", sim->stats.nb_pannes, sim->stats.nb_recharges); break;
+        case 13:
+            printf("Pollution : %3d %%", pollution_pourcent(sim));
+            if (sim->mode_auto) {
+                printf("   (mode auto)");
+            }
+            break;
         case 14: printf("Clic gauche : y envoyer l'engin"); break;
         case 15: printf("Fleches/ZQSD : avancer d'une case"); break;
         case 16: printf("Tab : changer d'engin   Echap : quitter"); break;
+        case 17: printf("A : mode automatique (oui / non)"); break;
         case 18:
             printf("%sP%s %sV%s %sM%s centres de tri   %s+%s station",
                    C_CENTRE[PLASTIQUE], DEFAUT, C_CENTRE[VERRE], DEFAUT, C_CENTRE[METAL], DEFAUT,
@@ -313,7 +360,9 @@ void afficher_bilan(const t_simulation *sim)
     }
     printf("\n  Recharges                : %d\n", sim->stats.nb_recharges);
     printf("  Pannes de batterie       : %d\n", sim->stats.nb_pannes);
-    printf("  Dechets dans le robot    : %d\n\n", charge_totale(&sim->robot));
+    printf("  Dechets dans le robot    : %d\n", charge_totale(&sim->robot));
+    printf("  Pollution finale / max   : %d %% / %d %%\n\n", pollution_pourcent(sim),
+           sim->pollution_max * 100 / POLLUTION_MAX);
     printf("Appuyez sur une touche pour revenir au menu...");
     fflush(stdout);
 }

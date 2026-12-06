@@ -232,6 +232,7 @@ t_commande lire_commande(int *x, int *y)
         case FLECHE_DROITE: case 'd': case 'D': return DROITE;
         case CLIC_GAUCHE:                       return CLIC;
         case TOUCHE_TAB:                        return CHANGER_ENGIN;
+        case 'a': case 'A':                     return MODE_AUTO;
         case TOUCHE_ECHAP:                      return QUITTER;
         default:                                return AUCUNE;  /* rien, ou touche inutile */
     }

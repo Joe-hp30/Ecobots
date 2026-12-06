@@ -21,6 +21,7 @@
 #include "raylib.h"
 #include "simulation.h"
 #include "affichage_raylib.h"
+#include "son.h"
 
 typedef enum {
     ECRAN_MENU,
@@ -47,13 +48,15 @@ static void traiter_saisies(t_simulation *sim)
     if (IsKeyPressed(KEY_TAB))    appliquer_commande(sim, CHANGER_ENGIN);
     if (IsKeyPressed(KEY_ESCAPE)) appliquer_commande(sim, QUITTER);
 
-    /* Lettres tapées (clavier AZERTY ou QWERTY) */
+    /* Lettres tapées (clavier AZERTY ou QWERTY : on lit la lettre, pas la position de la touche) */
     while ((c = GetCharPressed()) != 0) {
         switch (c) {
             case 'z': case 'Z': appliquer_commande(sim, HAUT); break;
             case 's': case 'S': appliquer_commande(sim, BAS); break;
             case 'q': case 'Q': appliquer_commande(sim, GAUCHE); break;
             case 'd': case 'D': appliquer_commande(sim, DROITE); break;
+            case 'a': case 'A': appliquer_commande(sim, MODE_AUTO); break;   /* pilote automatique oui / non */
+            case 'm': case 'M': basculer_son(); break;
             default: break;
         }
     }
@@ -106,6 +109,7 @@ int main(void)
 
     ouvrir_fenetre();
     charger_ressources();   /* police : après InitWindow */
+    charger_sons();
     SetExitKey(KEY_NULL);   /* Échap ne ferme pas la fenêtre : c'est nous qui le gérons */
     SetTargetFPS(60);
 
@@ -137,6 +141,7 @@ int main(void)
                     avancer_temps(&sim);   /* 10 ticks par seconde, quel que soit le nombre d'images */
                     temps_accumule -= duree_tick;
                 }
+                jouer_sons(&sim);
                 if (!sim.en_cours) {
                     ecran = ECRAN_BILAN;
                 }
@@ -170,6 +175,7 @@ int main(void)
         finir_dessin();
     }
 
+    liberer_sons();
     liberer_ressources();
     CloseWindow();
     return EXIT_SUCCESS;
