@@ -424,19 +424,28 @@ static Vector2 position_fluide(int qui, t_position case_reelle)
     Vector2 cible = centre_case(case_reelle);
     Vector2 *p = &pos_affichee[qui];
     float dx = cible.x - p->x, dy = cible.y - p->y;
-    float k = GetFrameTime() * 16.0f;
+    float distance = sqrtf(dx * dx + dy * dy);
+    float pas = 5.2f * TAILLE_CASE * GetFrameTime();   /* vitesse constante : environ 5 cases par seconde */
+
+    if (qui == SUIVI_TECH) {
+        pas = 3.5f * TAILLE_CASE * GetFrameTime();      /* le technicien marche moins vite */
+    }
 
     /* première fois, ou saut trop grand (nouvelle partie) : on y va directement */
-    if (!pos_connue[qui] || dx * dx + dy * dy > (3.0f * TAILLE_CASE) * (3.0f * TAILLE_CASE)) {
+    if (!pos_connue[qui] || distance > 3.0f * TAILLE_CASE) {
         *p = cible;
         pos_connue[qui] = 1;
         return *p;
     }
-    if (k > 1.0f) {
-        k = 1.0f;
+    if (distance > 1.2f * TAILLE_CASE) {
+        pas = pas * 2.0f;   /* en retard : il rattrape */
     }
-    p->x += dx * k;
-    p->y += dy * k;
+    if (distance <= pas) {
+        *p = cible;
+    } else {
+        p->x = p->x + dx / distance * pas;
+        p->y = p->y + dy / distance * pas;
+    }
     return *p;
 }
 
@@ -1642,33 +1651,58 @@ static Vector2 centre_monde(t_position p)
     return point((p.col + 0.5f) * TC, (p.lig + 0.5f) * TC);
 }
 
+/* Fait avancer la position affichée vers la vraie case, à vitesse constante (comme un vrai
+ * déplacement), et tourne l'engin dans la direction où il va. */
 static t_suivi *suivre(int qui, t_position case_reelle)
 {
     t_suivi *s = &suivis[qui];
     Vector2 cible = centre_monde(case_reelle);
-    float k = GetFrameTime() * 9.0f, dx, dy;
+    float dt = GetFrameTime();
+    float dx = cible.x - s->p.x, dy = cible.y - s->p.y;
+    float distance = sqrtf(dx * dx + dy * dy);
+    float pas = 5.2f * TC * dt;   /* un peu plus de 5 cases par seconde : la vitesse des engins */
+    float k;
 
-    if (!s->connu || fabsf(cible.x - s->p.x) + fabsf(cible.y - s->p.y) > 3 * TC) {
+    if (qui == SUIVI_TECH) {
+        pas = 3.5f * TC * dt;     /* le technicien marche moins vite (une case toutes les 0,3 s) */
+    }
+
+    /* première image, ou saut de plus de 3 cases (nouvelle partie, engin porté) : on y va directement */
+    if (!s->connu || distance > 3 * TC) {
         s->p = cible;
         s->connu = 1;
-        if (s->sens == 0.0f) s->sens = 1.0f;
+        if (s->sens == 0.0f) {
+            s->sens = 1.0f;
+        }
         return s;
     }
-    if (k > 1.0f) k = 1.0f;
-    dx = (cible.x - s->p.x) * k;
-    dy = (cible.y - s->p.y) * k;
-    s->p.x += dx;
-    s->p.y += dy;
-    if (fabsf(dx) + fabsf(dy) > 0.05f) {   /* il bouge : on tourne doucement vers sa direction */
+    if (distance > 1.2f * TC) {
+        pas = pas * 2.0f;   /* en retard de plus d'une case : il rattrape */
+    }
+    if (distance <= pas) {
+        s->p = cible;       /* arrivé sur sa case */
+        return s;
+    }
+    dx = dx / distance * pas;   /* on avance de "pas" dans la direction de la cible */
+    dy = dy / distance * pas;
+    s->p.x = s->p.x + dx;
+    s->p.y = s->p.y + dy;
+
+    /* on tourne doucement vers la direction du mouvement (angle en radians) */
+    {
         float voulu = atan2f(dy, dx), diff = voulu - s->cap;
-        while (diff > PI) diff -= 2 * PI;
+        while (diff > PI) diff -= 2 * PI;    /* on prend le plus court chemin pour tourner */
         while (diff < -PI) diff += 2 * PI;
-        s->cap = s->cap + diff * nombre_si(k * 1.5f > 1.0f, 1.0f, k * 1.5f);
-        if (dx < -0.05f) {
-            s->sens = 1.0f;    /* il va vers la gauche */
-        } else if (dx > 0.05f) {
-            s->sens = -1.0f;   /* il va vers la droite */
+        k = dt * 12.0f;
+        if (k > 1.0f) {
+            k = 1.0f;
         }
+        s->cap = s->cap + diff * k;
+    }
+    if (dx < -0.01f) {
+        s->sens = 1.0f;    /* il va vers la gauche */
+    } else if (dx > 0.01f) {
+        s->sens = -1.0f;   /* il va vers la droite */
     }
     return s;
 }
