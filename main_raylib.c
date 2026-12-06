@@ -6,7 +6,7 @@
  * TICKS_PAR_SECONDE ticks par seconde, comme en console.
  *
  * Fonctions raylib utilisées pour la saisie :
- *   IsKeyPressed, IsKeyPressedRepeat (flèches, Tab, Entrée, Échap),
+ *   IsKeyDown (flèches et Z Q S D maintenues), IsKeyPressed (Tab, Entrée, Échap), GetCharPressed (A, M),
  *   GetCharPressed (lettres Z Q S D, quel que soit le clavier),
  *   IsMouseButtonPressed (clic gauche) ; position_souris() convertit la souris dans la fenêtre agrandie.
  *
@@ -29,11 +29,31 @@ typedef enum {
     ECRAN_BILAN
 } t_ecran;
 
-/* Touche maintenue : répétée automatiquement */
-static int touche(int code)
+/* Direction demandée au clavier en ce moment (touche enfoncée), ou AUCUNE.
+ * Z Q S D sont reconnues par leur PLACE sur le clavier : sur un clavier AZERTY ce sont bien les
+ * touches Z Q S D, sur un clavier QWERTY ce sont W A S D (même place). Les flèches marchent aussi. */
+static t_commande direction_enfoncee(void)
 {
-    return IsKeyPressed(code) || IsKeyPressedRepeat(code);
+    if (IsKeyDown(KEY_UP) || IsKeyDown(KEY_W)) {
+        return HAUT;
+    }
+    if (IsKeyDown(KEY_DOWN) || IsKeyDown(KEY_S)) {
+        return BAS;
+    }
+    if (IsKeyDown(KEY_LEFT) || IsKeyDown(KEY_A)) {
+        return GAUCHE;
+    }
+    if (IsKeyDown(KEY_RIGHT) || IsKeyDown(KEY_D)) {
+        return DROITE;
+    }
+    return AUCUNE;
 }
+
+/* Touche de direction maintenue : l'engin avance d'une case toutes les 0,2 s (5 cases par seconde,
+ * comme un trajet au clic), et non à la vitesse de répétition du clavier (environ 30 par seconde),
+ * qui donnait l'impression qu'il se téléportait. */
+#define DUREE_PAS_CLAVIER ((float) TICKS_PAR_CASE_ENGIN / TICKS_PAR_SECONDE)
+static float attente_deplacement = 0.0f;   /* secondes avant le prochain pas au clavier */
 
 /* Lit clavier et souris pendant le jeu et les transmet au moteur */
 static void traiter_saisies(t_simulation *sim)
@@ -41,24 +61,30 @@ static void traiter_saisies(t_simulation *sim)
     t_position cible;
     int c;
 
-    if (touche(KEY_UP))    appliquer_commande(sim, HAUT);
-    if (touche(KEY_DOWN))  appliquer_commande(sim, BAS);
-    if (touche(KEY_LEFT))  appliquer_commande(sim, GAUCHE);
-    if (touche(KEY_RIGHT)) appliquer_commande(sim, DROITE);
+    t_commande direction = direction_enfoncee();
+
+    attente_deplacement = attente_deplacement - GetFrameTime();
+    if (direction == AUCUNE) {
+        attente_deplacement = 0.0f;   /* touche relâchée : le prochain appui fait avancer tout de suite */
+    } else if (attente_deplacement <= 0.0f) {
+        appliquer_commande(sim, direction);
+        attente_deplacement = DUREE_PAS_CLAVIER;
+    }
+
     if (IsKeyPressed(KEY_TAB))    appliquer_commande(sim, CHANGER_ENGIN);
     if (IsKeyPressed(KEY_ESCAPE)) appliquer_commande(sim, QUITTER);
 
-    /* Lettres tapées (clavier AZERTY ou QWERTY : on lit la lettre, pas la position de la touche) */
-    while ((c = GetCharPressed()) != 0) {
-        switch (c) {
-            case 'z': case 'Z': appliquer_commande(sim, HAUT); break;
-            case 's': case 'S': appliquer_commande(sim, BAS); break;
-            case 'q': case 'Q': appliquer_commande(sim, GAUCHE); break;
-            case 'd': case 'D': appliquer_commande(sim, DROITE); break;
-            case 'a': case 'A': appliquer_commande(sim, MODE_AUTO); break;   /* pilote automatique oui / non */
-            case 'm': case 'M': basculer_son(); break;
-            default: break;
+    /* Lettres A et M : on lit la LETTRE tapée (et non la place de la touche) */
+    c = GetCharPressed();
+    while (c != 0) {
+        if ((c == 'a' || c == 'A') && !IsKeyDown(KEY_A)) {
+            /* sur un clavier QWERTY, la touche A sert à aller à gauche : on ne la compte pas ici */
+            appliquer_commande(sim, MODE_AUTO);   /* pilote automatique oui / non */
         }
+        if (c == 'm' || c == 'M') {
+            basculer_son();
+        }
+        c = GetCharPressed();
     }
 
     if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
