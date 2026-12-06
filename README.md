@@ -63,9 +63,11 @@ make tests            # tests automatiques du moteur
   tant que le drone ne les a pas détectés : il doit passer sur leur case ou sur une des 8 voisines.
   L'apparition s'équilibre toute seule : rapide quand il y a moins de 4 déchets au sol, de plus en plus
   rare ensuite, et plus aucune au-delà de 12. Un nouveau déchet apparaît de préférence loin des autres.
-- **Pollution** : un déchet resté plus de 45 s au sol pollue la réserve (+0,1 % toutes les 5 s par déchet).
-  La nature se remet lentement quand on ramasse (-0,1 % toutes les 2,5 s). Alertes à 50 % et 80 %.
-- **Mode automatique** (touche A) : le drone part scanner les zones qu'il n'a pas vues depuis longtemps,
+- **Pollution** : chaque déchet resté plus de 20 s au sol « vaut » 10 % de pollution. La jauge monte vers ce
+  total (10 % en 30 s) et redescend dès qu'on ramasse (10 % en 20 s). Alertes à 50 % et 80 %.
+  Dans la version graphique, la réserve se ternit, les arbres jaunissent, l'eau devient trouble, une tache
+  de terre morte et de la fumée apparaissent autour des vieux déchets.
+- **Mode automatique** (touche A, ou bouton « Mode auto » dans le panneau) : le drone part scanner les zones qu'il n'a pas vues depuis longtemps,
   le robot ramasse le déchet repéré le plus proche et va le trier ; tous deux rentrent se recharger à temps.
   On peut toujours cliquer pour donner un ordre.
 - **Sons** (version graphique) : détection, ramassage, tri, recharge, panne, trajet refusé, alerte pollution.

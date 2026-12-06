@@ -967,25 +967,34 @@ int pollution_pourcent(const t_simulation *sim)
     return sim->pollution * 100 / POLLUTION_MAX;
 }
 
-/* Toutes les 5 s, chaque vieux déchet ajoute 0,1 % de pollution ; la nature se remet lentement
- * (-0,1 % toutes les 2,5 s). Un message prévient à 50 % et à 80 %. */
+/* Pollution "visée" : 10 % par déchet resté au sol plus de 20 s (au plus 100 %) */
+int pollution_visee(const t_simulation *sim)
+{
+    int cible = nb_dechets_qui_polluent(sim) * POLLUTION_PAR_DECHET;
+
+    if (cible > POLLUTION_MAX) {
+        cible = POLLUTION_MAX;
+    }
+    return cible;
+}
+
+/* La pollution monte peu à peu vers la pollution visée (0,1 % tous les 3 ticks, soit 10 % en 30 s),
+ * et redescend plus vite quand on ramasse (10 % en 20 s). Un message prévient à 50 % et à 80 %. */
 static void mettre_a_jour_pollution(t_simulation *sim)
 {
-    int i, avant = pollution_pourcent(sim), apres;
+    int i, avant = pollution_pourcent(sim), apres, cible;
 
     for (i = 0; i < sim->nb_dechets; i++) {
         if (sim->dechets[i].actif) {
             sim->dechets[i].age++;
         }
     }
-    if (sim->stats.nb_ticks % TICKS_POLLUTION == 0) {
-        sim->pollution += nb_dechets_qui_polluent(sim);
+    cible = pollution_visee(sim);
+    if (sim->pollution < cible && sim->stats.nb_ticks % TICKS_MONTEE == 0) {
+        sim->pollution++;
     }
-    if (sim->stats.nb_ticks % TICKS_NETTOYAGE == 0 && sim->pollution > 0) {
+    if (sim->pollution > cible && sim->stats.nb_ticks % TICKS_DESCENTE == 0) {
         sim->pollution--;
-    }
-    if (sim->pollution > POLLUTION_MAX) {
-        sim->pollution = POLLUTION_MAX;
     }
     if (sim->pollution > sim->pollution_max) {
         sim->pollution_max = sim->pollution;

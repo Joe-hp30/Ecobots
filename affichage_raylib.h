@@ -40,6 +40,10 @@ void dessiner_bilan(const t_simulation *sim);
 void mettre_a_jour_camera(const t_simulation *sim);
 void basculer_vue(void);   /* touche V : vue « Factorio » <-> ancienne vue (carte entière) */
 
+/* Boutons cliquables du panneau (mode auto, son) : lequel est sous la souris ? */
+enum { AUCUN_BOUTON, BOUTON_AUTO, BOUTON_SON };
+int bouton_sous_souris(int x, int y);
+
 /* Position de la souris dans la fenêtre virtuelle (à donner aux fonctions ci-dessous) */
 void position_souris(int *x, int *y);
 

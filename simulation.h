@@ -25,11 +25,12 @@
 #define PROBA_RATTRAPAGE     80   /* chance (pour mille) quand il y a peu de déchets au sol (début de partie) */
 #define MIN_DECHETS_AU_SOL    4   /* en dessous : les déchets apparaissent vite (PROBA_RATTRAPAGE) */
 #define MAX_DECHETS_AU_SOL   12   /* au-dessus : plus aucun déchet n'apparaît */
-#define ECART_ENTRE_DECHETS   2
-#define DELAI_POLLUTION     (45 * TICKS_PAR_SECONDE)  /* un déchet au sol depuis 45 s commence à polluer */
+#define ECART_ENTRE_DECHETS   2   /* un nouveau déchet apparaît à au moins 3 cases des autres (si possible) */
+#define DELAI_POLLUTION     (20 * TICKS_PAR_SECONDE)  /* un déchet au sol depuis 20 s commence à polluer */
 #define POLLUTION_MAX       1000  /* 100 %, compté en pour mille */
-#define TICKS_POLLUTION       50  /* toutes les 5 s, +1 pour mille (0,1 %) par déchet qui pollue */
-#define TICKS_NETTOYAGE       25  /* la nature se remet : -1 pour mille toutes les 2,5 s */   /* un nouveau déchet apparaît à au moins 3 cases des autres (si possible) */
+#define POLLUTION_PAR_DECHET 100  /* chaque déchet qui pollue "vaut" 10 % de pollution */
+#define TICKS_MONTEE          3   /* la pollution monte de 0,1 % tous les 3 ticks vers ce total... */
+#define TICKS_DESCENTE        2   /* ...et redescend de 0,1 % tous les 2 ticks quand on ramasse */
 #define TICKS_PAR_CASE_ENGIN  2   /* en trajet automatique, un engin avance de 5 cases par seconde */
 #define TICKS_PAR_CASE_PIETON 3   /* le technicien marche un peu moins vite */
 
@@ -208,6 +209,7 @@ int faire_apparaitre_dechet(t_simulation *sim);
 int nb_dechets_au_sol(const t_simulation *sim);   /* détectés ou non */
 int proba_apparition(int au_sol);                 /* pour mille, selon les déchets au sol */
 int pollution_pourcent(const t_simulation *sim);  /* de 0 à 100 */
+int pollution_visee(const t_simulation *sim);     /* vers où la pollution se dirige (pour mille) */
 int nb_dechets_qui_polluent(const t_simulation *sim);
 void basculer_mode_auto(t_simulation *sim);
 void piloter_automatiquement(t_simulation *sim);  /* appelé à chaque tick en mode auto */

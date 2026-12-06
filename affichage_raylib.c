@@ -90,6 +90,12 @@ static float nombre_si(int condition, float si_oui, float si_non)
     return si_non;
 }
 
+/* Mélange deux couleurs : k = 0 donne a, k = 1 donne b */
+static Color melanger_couleurs(Color a, Color b, float k)
+{
+    return rgb((int) (a.r + (b.r - a.r) * k), (int) (a.g + (b.g - a.g) * k), (int) (a.b + (b.b - a.b) * k));
+}
+
 /* ---------- Couleurs ---------- */
 
 static const Color C_HERBE        = {148, 200, 98, 255};
@@ -843,6 +849,10 @@ static void dessiner_bandeau(const t_simulation *sim)
     if (sim->mode_auto) {
         pastille(x - 10, cy, "Mode auto", 22, C_BAT_OK, WHITE, &x);
     }
+    if (pollution_pourcent(sim) >= 50) {
+        snprintf(texte, sizeof(texte), "Pollution %d %%", pollution_pourcent(sim));
+        pastille(x - 10, cy, texte, 22, C_BAT_FAIBLE, WHITE, &x);
+    }
     if (!son_actif()) {
         pastille(x - 10, cy, "Son coupé", 22, C_VERT_MOYEN, C_TEXTE_CLAIR, &x);
     }
@@ -920,6 +930,43 @@ static void touche(float x, float cy, const char *s, float x_texte, const char *
     texte_g(description, x_texte, cy, 18, 0, C_TEXTE_DOUX);
 }
 
+/* Boutons cliquables du panneau (mode auto, son) : leur place est retenue au moment du dessin */
+static Rectangle zone_bouton_auto, zone_bouton_son;
+static int souris_x_panneau = -1, souris_y_panneau = -1;
+
+static int souris_dans(Rectangle r, int x, int y)
+{
+    return x >= r.x && y >= r.y && x < r.x + r.width && y < r.y + r.height;
+}
+
+/* Un bouton arrondi : coloré quand il est "allumé", plus clair quand la souris passe dessus */
+static void bouton_panneau(Rectangle r, const char *texte, int allume, Color couleur)
+{
+    Color fond = rgb(236, 240, 234), encre = C_TEXTE;
+
+    if (allume) {
+        fond = couleur;
+        encre = WHITE;
+    }
+    if (souris_dans(r, souris_x_panneau, souris_y_panneau)) {
+        fond = plus_sombre(fond, 0.9f);
+    }
+    rect_arrondi(r.x, r.y + 2, r.width, r.height, r.height / 2, plus_sombre(fond, 0.8f));
+    rect_arrondi(r.x, r.y, r.width, r.height, r.height / 2, fond);
+    texte_c(texte, r.x + r.width / 2, r.y + r.height / 2, 17, 1, encre);
+}
+
+int bouton_sous_souris(int x, int y)
+{
+    if (souris_dans(zone_bouton_auto, x, y)) {
+        return BOUTON_AUTO;
+    }
+    if (souris_dans(zone_bouton_son, x, y)) {
+        return BOUTON_SON;
+    }
+    return AUCUN_BOUTON;
+}
+
 /* Écrit un texte sur 2 lignes au plus, coupé entre les mots pour tenir dans "largeur" */
 static void texte_sur_deux_lignes(const char *s, float x, float cy1, float ecart, float largeur, float taille,
                                   Color c)
@@ -952,7 +999,7 @@ static void dessiner_panneau(const t_simulation *sim)
     const char *cible = texte_si(tech->cible == DRONE, "drone", "robot");
     float x0 = LARGEUR_GRILLE, x = x0 + 12, w = LARGEUR_PANNEAU - 24, y = bandeau + 10, h;
     /* Si le panneau est plus haut que nécessaire, on espace un peu les cartes (et le message prend le reste) */
-    float ecart = (HAUTEUR_GRILLE - 20 - (184 + 62 + 146 + 76 + 140 + 76)) / 5.0f;
+    float ecart = (HAUTEUR_GRILLE - 20 - (184 + 62 + 146 + 76 + 152 + 54)) / 5.0f;
     float colonnes[3];
     char texte[96];
     Color couleur_point;
@@ -1051,7 +1098,7 @@ static void dessiner_panneau(const t_simulation *sim)
     y += 76 + ecart;
 
     /* --- Commandes --- */
-    carte(x, y, w, 140);
+    carte(x, y, w, 152);
     texte_g("Commandes", x + 14, y + 20, 26, 1, C_TEXTE);
     touche(x + 14, y + 48, "Clic", x + 80, "y aller");
     touche(x + 14, y + 74, "ZQSD", x + 80, "une case");
@@ -1059,19 +1106,20 @@ static void dessiner_panneau(const t_simulation *sim)
     touche(x + 178, y + 48, "Tab", x + 246, "autre engin");
     touche(x + 178, y + 74, "Échap", x + 246, "terminer");
     touche(x + 178, y + 100, "V", x + 246, "autre vue");
-    touche(x + 14, y + 126, "A", x + 80, texte_si(sim->mode_auto, "auto : oui", "auto : non"));
-    touche(x + 178, y + 126, "M", x + 246, texte_si(son_actif(), "son : oui", "son : non"));
-    y += 140 + ecart;
+    /* deux boutons qu'on peut cliquer (ou touches A et M) */
+    zone_bouton_auto = rect(x + 14, y + 116, 186, 30);
+    zone_bouton_son = rect(x + 208, y + 116, w - 222, 30);
+    bouton_panneau(zone_bouton_auto, texte_si(sim->mode_auto, "Mode auto : OUI  (A)", "Mode auto : NON  (A)"),
+           sim->mode_auto, C_BAT_OK);
+    bouton_panneau(zone_bouton_son, texte_si(son_actif(), "Son : OUI  (M)", "Son : NON  (M)"), son_actif(), C_VERT_MOYEN);
+    y += 152 + ecart;
 
-    /* --- Message du moteur, sous les commandes (case compacte) --- */
-    h = 76;
-    if (y + h > hauteur_virtuelle - 10) {
-        h = hauteur_virtuelle - 10 - y;
-    }
+    /* --- Message du moteur, sous les commandes (petite case) --- */
+    h = 54;
     carte(x, y, w, h);
-    DrawCircleV(point(x + 26, y + h / 2), 11, C_VERT_MOYEN);
-    texte_c("i", x + 26, y + h / 2, 18, 1, WHITE);
-    texte_sur_deux_lignes(sim->message, x + 46, y + h / 2 - 12, 24, w - 58, 21, C_TEXTE);
+    DrawCircleV(point(x + 22, y + h / 2), 9, C_VERT_MOYEN);
+    texte_c("i", x + 22, y + h / 2, 15, 1, WHITE);
+    texte_sur_deux_lignes(sim->message, x + 38, y + h / 2 - 10, 20, w - 48, 17, C_TEXTE);
 }
 
 /* ======================================================================================
@@ -1098,11 +1146,13 @@ static void dessiner_panneau(const t_simulation *sim)
 #define MAX_DESSINS     (MAX_DECOR + MAX_DECHETS + 16)
 
 static int vue_classique = 0;                 /* 1 = ancienne vue (touche V) */
+static float pollution_vue = 0.0f;            /* pollution de 0 à 1, pour teinter le dessin */
 static float zoom_monde = ZOOM_DEFAUT;
 static Vector2 centre_vue = {NB_COLONNES * TAILLE_CASE / 2.0f, NB_LIGNES * TAILLE_CASE / 2.0f};
 static int camera_libre = 0;                  /* 1 = l'utilisateur a déplacé la vue */
 static int monde_pret = 0;
 static Texture2D tex_sol, tex_mini;
+static Texture2D tex_eau;   /* forme des lacs (blanc = eau), pour les teinter quand la réserve est polluée */
 
 /* Éléments de décor en relief, placés une fois pour toutes */
 typedef enum { D_ARBRE, D_MONTAGNE } t_type_decor;
@@ -1217,9 +1267,12 @@ static void preparer_sol(const t_simulation *sim)
     int largeur = NB_COLONNES * TAILLE_CASE * ECH_TERRAIN, hauteur = NB_LIGNES * TAILLE_CASE * ECH_TERRAIN;
     int px, py, l, c;
     Color *pixels = (Color *) malloc(sizeof(Color) * largeur * hauteur);
+    Color *pixels_eau = (Color *) malloc(sizeof(Color) * largeur * hauteur);
     Image img;
 
-    if (pixels == NULL) {
+    if (pixels == NULL || pixels_eau == NULL) {
+        free(pixels);
+        free(pixels_eau);
         return;   /* pas assez de mémoire : on dessinera sans le sol */
     }
     calculer_parts(sim, FORET, part_foret);
@@ -1253,6 +1306,7 @@ static void preparer_sol(const t_simulation *sim)
             melanger(&r, &g, &b, rgb(74, 152, 218), au_dessus(v, 0.45f));     /* eau */
             melanger(&r, &g, &b, rgb(59, 133, 200), au_dessus(v, 0.80f));     /* eau profonde */
             pixels[py * largeur + px] = rgb((int) r, (int) g, (int) b);
+            pixels_eau[py * largeur + px] = rgba(255, 255, 255, (int) (255 * au_dessus(v, 0.45f)));
         }
     }
 
@@ -1264,6 +1318,11 @@ static void preparer_sol(const t_simulation *sim)
     tex_sol = LoadTextureFromImage(img);
     SetTextureFilter(tex_sol, TEXTURE_FILTER_BILINEAR);
     UnloadImage(img);   /* libère aussi "pixels" */
+
+    img.data = pixels_eau;
+    tex_eau = LoadTextureFromImage(img);
+    SetTextureFilter(tex_eau, TEXTURE_FILTER_BILINEAR);
+    UnloadImage(img);
 }
 
 /* Mini-carte : une petite image, un carré par case */
@@ -1369,6 +1428,7 @@ static void liberer_monde(void)
 {
     if (monde_pret) {
         UnloadTexture(tex_sol);
+        UnloadTexture(tex_eau);
         UnloadTexture(tex_mini);
         monde_pret = 0;
     }
@@ -1393,13 +1453,17 @@ static void arbre_monde(float x, float y, float k, float teinte)
         fonce = rgb(32, 92, 44);
         moyen = rgb(53, 125, 59);
     }
+    /* avec la pollution, les arbres jaunissent et brunissent */
+    fonce = melanger_couleurs(fonce, rgb(88, 72, 38), 0.85f * pollution_vue);
+    moyen = melanger_couleurs(moyen, rgb(140, 118, 60), 0.85f * pollution_vue);
 
     ombre_douce(x + 6 * k, y + 1.5f * k, 9 * k, 3.5f * k);
     DrawRectangleRec(rect(x - 1.5f * k, y - 7 * k, 3 * k, 8 * k), rgb(110, 78, 50));
     DrawCircleV(point(x, y - 13 * k), 8.5f * k, fonce);
     DrawCircleV(point(x + 3.5f * k, y - 11 * k), 5.5f * k, fonce);
     DrawCircleV(point(x - 1.5f * k, y - 14.5f * k), 6.8f * k, moyen);
-    DrawCircleV(point(x - 3.5f * k, y - 17 * k), 2.8f * k, rgb(104, 173, 88));
+    DrawCircleV(point(x - 3.5f * k, y - 17 * k), 2.8f * k, melanger_couleurs(rgb(104, 173, 88), rgb(170, 150, 80),
+                                                                         0.7f * pollution_vue));
 }
 
 /* Montagne : face éclairée à gauche, face à l'ombre à droite, arête, neige au sommet */
@@ -1516,19 +1580,50 @@ static void voile_pollution(const t_simulation *sim, Rectangle zone)
     float p = (float) sim->pollution / POLLUTION_MAX;
 
     if (p > 0.0f) {
-        DrawRectangleRec(zone, Fade(rgb(118, 96, 58), 0.45f * p));
+        DrawRectangleRec(zone, Fade(rgb(104, 86, 46), 0.55f * p));   /* jusqu'à 55 % de voile brun */
     }
 }
 
-/* Tache sale autour d'un déchet repéré qui pollue (elle grandit avec le temps passé au sol) */
+/* L'eau devient trouble et verdâtre avec la pollution : on redessine la forme des lacs, teintée */
+static void eau_polluee(void)
+{
+    if (pollution_vue > 0.0f) {
+        DrawTexturePro(tex_eau, rect(0, 0, (float) tex_eau.width, (float) tex_eau.height),
+                       rect(0, 0, NB_COLONNES * TC, NB_LIGNES * TC), point(0, 0), 0.0f,
+                       Fade(rgb(96, 110, 52), 0.65f * pollution_vue));
+    }
+}
+
+/* Tache de terre morte autour d'un déchet repéré qui pollue (elle grandit avec le temps passé au sol) */
 static void tache_pollution(const t_dechet *w, Vector2 p, float k)
 {
-    float vieux = (float) (w->age - DELAI_POLLUTION) / DELAI_POLLUTION;
+    float vieux = (float) (w->age - DELAI_POLLUTION) / (2.0f * DELAI_POLLUTION);   /* 0 au début, 1 après 40 s */
 
     if (vieux > 0.0f) {
-        if (vieux > 2.0f) vieux = 2.0f;
-        DrawEllipse((int) p.x, (int) (p.y + 4 * k), (9.0f + 5.0f * vieux) * k, (5.0f + 2.5f * vieux) * k,
-                    Fade(rgb(96, 70, 40), 0.30f + 0.15f * vieux));
+        if (vieux > 1.5f) {
+            vieux = 1.5f;
+        }
+        DrawEllipse((int) p.x, (int) (p.y + 4 * k), (12.0f + 16.0f * vieux) * k, (7.0f + 9.0f * vieux) * k,
+                    Fade(rgb(92, 66, 36), 0.35f + 0.2f * vieux));
+        DrawEllipse((int) p.x, (int) (p.y + 4 * k), (6.0f + 8.0f * vieux) * k, (3.5f + 4.5f * vieux) * k,
+                    Fade(rgb(70, 50, 28), 0.35f + 0.2f * vieux));
+    }
+}
+
+/* Petite fumée grise qui monte au-dessus d'un déchet qui pollue */
+static void fumee_pollution(const t_dechet *w, Vector2 p, float k)
+{
+    int i;
+    float phase;
+
+    if (w->age < DELAI_POLLUTION) {
+        return;
+    }
+    for (i = 0; i < 3; i++) {
+        phase = temps() * 0.5f + i / 3.0f + w->pos.col * 0.13f;
+        phase = phase - (int) phase;   /* garde la partie après la virgule : de 0 à 1, puis recommence */
+        DrawCircleV(point(p.x + 3 * k * sinf(phase * 6.0f + i), p.y - (8 + phase * 26) * k), (2.5f + 4.0f * phase) * k,
+                    Fade(rgb(80, 80, 76), 0.6f * (1.0f - phase)));
     }
 }
 
@@ -1860,6 +1955,7 @@ static void dessiner_monde(const t_simulation *sim, int souris_x, int souris_y)
     if (c1 > NB_COLONNES - 1) c1 = NB_COLONNES - 1;
     vagues_monde(sim, l0, l1, c0, c1);
     herbes_monde(sim, vue);
+    eau_polluee();
     voile_pollution(sim, rect(0, 0, NB_COLONNES * TC, NB_LIGNES * TC));
 
     /* case survolée : la vraie case du moteur */
@@ -1924,6 +2020,7 @@ static void dessiner_monde(const t_simulation *sim, int souris_x, int souris_y)
                 Vector2 p = centre_monde(w->pos);
                 float t = temps() + (float) (w->pos.lig * 3 + w->pos.col);
                 tache_pollution(w, p, 1.0f);
+                fumee_pollution(w, p, 1.0f);
                 DrawEllipse((int) p.x, (int) (p.y + 5), 10.0f + sinf(t * 2.5f), 6.0f, Fade(C_TYPE[w->type], 0.25f));
                 ombre_douce(p.x + 2.5f, p.y + 5, 4, 1.8f);
                 p.y += sinf(t * 2.0f);
@@ -1978,6 +2075,10 @@ void dessiner_simulation(const t_simulation *sim, int souris_x, int souris_y)
     const t_engin *pilote = engin_suivi(sim);
     t_position survol;
     int lig, col, i;
+
+    souris_x_panneau = souris_x;   /* pour éclairer le bouton survolé */
+    souris_y_panneau = souris_y;
+    pollution_vue = (float) sim->pollution / POLLUTION_MAX;
 
     if (!vue_classique) {   /* vue « Factorio » (par défaut) */
         dessiner_monde(sim, souris_x, souris_y);
