@@ -10,7 +10,7 @@ CC      = gcc
 CFLAGS  = -std=c99 -Wall -Wextra -g
 
 SOURCES_CONSOLE   = main.c simulation.c affichage.c saisie.c
-SOURCES_GRAPHIQUE = main_raylib.c simulation.c affichage_raylib.c
+SOURCES_GRAPHIQUE = main_raylib.c simulation.c affichage_raylib.c son.c
 
 # Options pour raylib : Homebrew sur Mac, paquets du système sous Linux.
 # On peut les remplacer :  make graphique RAYLIB="-I... -L... -lraylib ..."
@@ -25,7 +25,7 @@ endif
 ecobots: $(SOURCES_CONSOLE) simulation.h affichage.h saisie.h
 	$(CC) $(CFLAGS) -o ecobots $(SOURCES_CONSOLE)
 
-graphique: $(SOURCES_GRAPHIQUE) simulation.h affichage_raylib.h polices.h
+graphique: $(SOURCES_GRAPHIQUE) simulation.h affichage_raylib.h polices.h son.h
 ifeq ($(shell uname),Darwin)
 	@test -n "$(BREW)" || { echo ""; echo "Homebrew n'est pas installe : voir la section 'Version graphique' du README."; echo ""; exit 1; }
 	@test -f "$(BREW)/include/raylib.h" || { echo ""; echo "raylib n'est pas installe. Tapez :  brew install raylib"; echo ""; exit 1; }

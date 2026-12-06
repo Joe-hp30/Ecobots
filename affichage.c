@@ -255,9 +255,11 @@ static void afficher_ligne_panneau(const t_simulation *sim, int ligne)
         case 10: afficher_ligne_type(sim, VERRE); break;
         case 11: afficher_ligne_type(sim, METAL); break;
         case 12: printf("Pannes : %d   Recharges : %d", sim->stats.nb_pannes, sim->stats.nb_recharges); break;
+        case 13: printf("Pollution : %3d %%   %s", pollution_pourcent(sim), sim->mode_auto ? "(mode auto)" : ""); break;
         case 14: printf("Clic gauche : y envoyer l'engin"); break;
         case 15: printf("Fleches/ZQSD : avancer d'une case"); break;
         case 16: printf("Tab : changer d'engin   Echap : quitter"); break;
+        case 17: printf("A : mode automatique (oui / non)"); break;
         case 18:
             printf("%sP%s %sV%s %sM%s centres de tri   %s+%s station",
                    C_CENTRE[PLASTIQUE], DEFAUT, C_CENTRE[VERRE], DEFAUT, C_CENTRE[METAL], DEFAUT,
@@ -313,7 +315,9 @@ void afficher_bilan(const t_simulation *sim)
     }
     printf("\n  Recharges                : %d\n", sim->stats.nb_recharges);
     printf("  Pannes de batterie       : %d\n", sim->stats.nb_pannes);
-    printf("  Dechets dans le robot    : %d\n\n", charge_totale(&sim->robot));
+    printf("  Dechets dans le robot    : %d\n", charge_totale(&sim->robot));
+    printf("  Pollution finale / max   : %d %% / %d %%\n\n", pollution_pourcent(sim),
+           sim->pollution_max * 100 / POLLUTION_MAX);
     printf("Appuyez sur une touche pour revenir au menu...");
     fflush(stdout);
 }

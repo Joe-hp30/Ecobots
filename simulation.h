@@ -25,7 +25,11 @@
 #define PROBA_RATTRAPAGE     80   /* chance (pour mille) quand il y a peu de déchets au sol (début de partie) */
 #define MIN_DECHETS_AU_SOL    4   /* en dessous : les déchets apparaissent vite (PROBA_RATTRAPAGE) */
 #define MAX_DECHETS_AU_SOL   12   /* au-dessus : plus aucun déchet n'apparaît */
-#define ECART_ENTRE_DECHETS   2   /* un nouveau déchet apparaît à au moins 3 cases des autres (si possible) */
+#define ECART_ENTRE_DECHETS   2
+#define DELAI_POLLUTION     (45 * TICKS_PAR_SECONDE)  /* un déchet au sol depuis 45 s commence à polluer */
+#define POLLUTION_MAX       1000  /* 100 %, compté en pour mille */
+#define TICKS_POLLUTION       50  /* toutes les 5 s, +1 pour mille (0,1 %) par déchet qui pollue */
+#define TICKS_NETTOYAGE       25  /* la nature se remet : -1 pour mille toutes les 2,5 s */   /* un nouveau déchet apparaît à au moins 3 cases des autres (si possible) */
 #define TICKS_PAR_CASE_ENGIN  2   /* en trajet automatique, un engin avance de 5 cases par seconde */
 #define TICKS_PAR_CASE_PIETON 3   /* le technicien marche un peu moins vite */
 
@@ -74,6 +78,7 @@ typedef enum {
     DROITE,
     CLIC,            /* clic sur une case : l'IHM fournit la case à part */
     CHANGER_ENGIN,
+    MODE_AUTO,       /* active / coupe le pilote automatique des deux engins */
     QUITTER
 } t_commande;
 
@@ -111,6 +116,7 @@ typedef struct {
     t_type_dechet type;
     int detecte;   /* 1 si le drone l'a repéré, 0 sinon */
     int actif;     /* 1 s'il est encore au sol, 0 s'il a été ramassé */
+    int age;       /* ticks passés au sol : au-delà de DELAI_POLLUTION, il pollue */
 } t_dechet;
 
 /* Le drone ou le robot */
@@ -158,6 +164,10 @@ typedef struct {
     t_type_engin engin_actif;
     t_stats stats;
     int en_cours;                 /* passe à 0 quand on quitte */
+    int pollution;                /* pollution de la réserve, de 0 à POLLUTION_MAX (pour mille) */
+    int pollution_max;            /* la plus haute atteinte pendant la partie */
+    int mode_auto;                /* 1 : le drone et le robot se pilotent tout seuls */
+    int dernier_passage[NB_LIGNES][NB_COLONNES];   /* tick où le drone a scanné la case (mode auto) */
     char message[TAILLE_MESSAGE]; /* dernier message, rempli par le moteur */
 } t_simulation;
 
@@ -197,6 +207,10 @@ int ajouter_dechet(t_simulation *sim, int lig, int col, t_type_dechet type);
 int faire_apparaitre_dechet(t_simulation *sim);
 int nb_dechets_au_sol(const t_simulation *sim);   /* détectés ou non */
 int proba_apparition(int au_sol);                 /* pour mille, selon les déchets au sol */
+int pollution_pourcent(const t_simulation *sim);  /* de 0 à 100 */
+int nb_dechets_qui_polluent(const t_simulation *sim);
+void basculer_mode_auto(t_simulation *sim);
+void piloter_automatiquement(t_simulation *sim);  /* appelé à chaque tick en mode auto */
 
 /* Batteries, recharges et pannes */
 int consommation_deplacement(const t_simulation *sim, const t_engin *engin);

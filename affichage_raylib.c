@@ -22,6 +22,7 @@
 #include "raylib.h"
 #include "affichage_raylib.h"
 #include "polices.h"
+#include "son.h"
 
 /* ---------- Couleurs ---------- */
 
@@ -713,7 +714,13 @@ static void dessiner_bandeau(const t_simulation *sim)
     snprintf(texte, sizeof(texte), "%02d:%02d", secondes / 60, secondes % 60);
     pastille(LARGEUR_FENETRE - 18, cy, texte, 26, C_VERT_MOYEN, WHITE, &x);
     snprintf(texte, sizeof(texte), "Pilote : %s", sim->engin_actif == DRONE ? "drone" : "robot");
-    pastille(x - 10, cy, texte, 22, sim->engin_actif == DRONE ? C_DRONE : C_ROBOT, WHITE, NULL);
+    pastille(x - 10, cy, texte, 22, sim->engin_actif == DRONE ? C_DRONE : C_ROBOT, WHITE, &x);
+    if (sim->mode_auto) {
+        pastille(x - 10, cy, "Mode auto", 22, C_BAT_OK, WHITE, &x);
+    }
+    if (!son_actif()) {
+        pastille(x - 10, cy, "Son coupé", 22, C_VERT_MOYEN, C_TEXTE_CLAIR, &x);
+    }
 }
 
 static void carte(float x, float y, float w, float h)
@@ -817,14 +824,14 @@ static void dessiner_panneau(const t_simulation *sim)
     const char *cible = (tech->cible == DRONE) ? "drone" : "robot";
     float x0 = LARGEUR_GRILLE, x = x0 + 12, w = LARGEUR_PANNEAU - 24, y = bandeau + 10, h;
     /* Si le panneau est plus haut que nécessaire, on espace un peu les cartes (et le message prend le reste) */
-    float ecart = 10 + (HAUTEUR_GRILLE - (184 + 62 + 146 + 114 + 80) - 60) / 6.0f;
+    float ecart = (HAUTEUR_GRILLE - 20 - (184 + 62 + 146 + 76 + 140 + 76)) / 5.0f;
     float colonnes[3];
     char texte[96];
     Color point;
     int t, k, slot;
 
     if (ecart < 10) ecart = 10;
-    if (ecart > 24) ecart = 24;
+    if (ecart > 30) ecart = 30;
     DrawRectangleRec((Rectangle) {x0, bandeau, LARGEUR_PANNEAU, HAUTEUR_GRILLE}, C_PANNEAU);
 
     /* --- Engins --- */
@@ -885,8 +892,30 @@ static void dessiner_panneau(const t_simulation *sim)
     texte_g(texte, x + 14, y + 131, 18, 0, C_TEXTE_DOUX);
     y += 146 + ecart;
 
+    /* --- Pollution --- */
+    {
+        int p = pollution_pourcent(sim), n = nb_dechets_qui_polluent(sim);
+        Color cp = p < 30 ? C_BAT_OK : p < 60 ? C_BAT_MOYEN : C_BAT_FAIBLE;
+        carte(x, y, w, 76);
+        texte_g("Pollution", x + 14, y + 20, 26, 1, C_TEXTE);
+        snprintf(texte, sizeof(texte), "%d %%", p);
+        texte_d(texte, x + w - 14, y + 21, 24, 1, cp);
+        rect_arrondi(x + 14, y + 38, w - 28, 11, 5.5f, (Color) {226, 232, 224, 255});
+        if (p > 0) {
+            float plein = (w - 28) * p / 100.0f;
+            rect_arrondi(x + 14, y + 38, plein < 11 ? 11 : plein, 11, 5.5f, cp);
+        }
+        if (n == 0) {
+            snprintf(texte, sizeof(texte), "%s", p == 0 ? "Réserve propre" : "La nature se remet peu à peu");
+        } else {
+            snprintf(texte, sizeof(texte), "%d déchet%s au sol depuis trop longtemps", n, n > 1 ? "s" : "");
+        }
+        texte_g(texte, x + 14, y + 62, 17, 0, n ? cp : C_TEXTE_DOUX);
+    }
+    y += 76 + ecart;
+
     /* --- Commandes --- */
-    carte(x, y, w, 114);
+    carte(x, y, w, 140);
     texte_g("Commandes", x + 14, y + 20, 26, 1, C_TEXTE);
     touche(x + 14, y + 48, "Clic", x + 80, "y aller");
     touche(x + 14, y + 74, "ZQSD", x + 80, "une case");
@@ -894,16 +923,16 @@ static void dessiner_panneau(const t_simulation *sim)
     touche(x + 178, y + 48, "Tab", x + 246, "autre engin");
     touche(x + 178, y + 74, "Échap", x + 246, "terminer");
     touche(x + 178, y + 100, "V", x + 246, "autre vue");
-    y += 114 + ecart;
+    touche(x + 14, y + 126, "A", x + 80, sim->mode_auto ? "auto : oui" : "auto : non");
+    touche(x + 178, y + 126, "M", x + 246, son_actif() ? "son : oui" : "son : non");
+    y += 140 + ecart;
 
-    /* --- Message du moteur, sous les commandes --- */
-    h = hauteur_virtuelle - 10 - y;
-    carte(x, y, w, h);
-    if (h > 110) {   /* assez de place : un titre, puis le message juste dessous */
-        texte_g("Message", x + 14, y + 20, 26, 1, C_TEXTE);
-        h = 74;
-        y += 32;
+    /* --- Message du moteur, sous les commandes (case compacte) --- */
+    h = 76;
+    if (y + h > hauteur_virtuelle - 10) {
+        h = hauteur_virtuelle - 10 - y;
     }
+    carte(x, y, w, h);
     DrawCircleV((Vector2) {x + 26, y + h / 2}, 11, C_VERT_MOYEN);
     texte_c("i", x + 26, y + h / 2, 18, 1, WHITE);
     texte_sur_deux_lignes(sim->message, x + 46, y + h / 2 - 12, 24, w - 58, 21, C_TEXTE);
@@ -1300,6 +1329,28 @@ static void vagues_monde(const t_simulation *sim, int l0, int l1, int c0, int c1
     }
 }
 
+/* Pollution : la réserve devient terne et brunâtre (jusqu'à 45 % de voile à 100 % de pollution) */
+static void voile_pollution(const t_simulation *sim, Rectangle zone)
+{
+    float p = (float) sim->pollution / POLLUTION_MAX;
+
+    if (p > 0.0f) {
+        DrawRectangleRec(zone, Fade((Color) {118, 96, 58, 255}, 0.45f * p));
+    }
+}
+
+/* Tache sale autour d'un déchet repéré qui pollue (elle grandit avec le temps passé au sol) */
+static void tache_pollution(const t_dechet *w, Vector2 p, float k)
+{
+    float vieux = (float) (w->age - DELAI_POLLUTION) / DELAI_POLLUTION;
+
+    if (vieux > 0.0f) {
+        if (vieux > 2.0f) vieux = 2.0f;
+        DrawEllipse((int) p.x, (int) (p.y + 4 * k), (9.0f + 5.0f * vieux) * k, (5.0f + 2.5f * vieux) * k,
+                    Fade((Color) {96, 70, 40, 255}, 0.30f + 0.15f * vieux));
+    }
+}
+
 /* --- Engins : positions fluides et orientation --- */
 
 typedef struct {
@@ -1571,6 +1622,7 @@ static void dessiner_monde(const t_simulation *sim, int souris_x, int souris_y)
     c1 = (int) fminf(NB_COLONNES - 1, ceilf((vue.x + vue.width) / TC) + 2);
     vagues_monde(sim, l0, l1, c0, c1);
     herbes_monde(sim, vue);
+    voile_pollution(sim, (Rectangle) {0, 0, NB_COLONNES * TC, NB_LIGNES * TC});
 
     /* case survolée : la vraie case du moteur */
     if (souris_vers_case_monde(souris_x, souris_y, &survol)) {
@@ -1633,6 +1685,7 @@ static void dessiner_monde(const t_simulation *sim, int souris_x, int souris_y)
                 const t_dechet *w = &sim->dechets[d->a];
                 Vector2 p = centre_monde(w->pos);
                 float t = temps() + (float) (w->pos.lig * 3 + w->pos.col);
+                tache_pollution(w, p, 1.0f);
                 DrawEllipse((int) p.x, (int) (p.y + 5), 10.0f + sinf(t * 2.5f), 6.0f, Fade(C_TYPE[w->type], 0.25f));
                 ombre_douce(p.x + 2.5f, p.y + 5, 4, 1.8f);
                 p.y += sinf(t * 2.0f);
@@ -1706,6 +1759,7 @@ void dessiner_simulation(const t_simulation *sim, int souris_x, int souris_y)
             dessiner_decor(sim->grille[lig][col], lig, col);
         }
     }
+    voile_pollution(sim, (Rectangle) {0, bandeau, LARGEUR_GRILLE, HAUTEUR_GRILLE});
     for (i = 0; i < sim->nb_dechets; i++) {
         if (sim->dechets[i].actif && sim->dechets[i].detecte) {
             dessiner_dechet(&sim->dechets[i]);
@@ -1845,8 +1899,9 @@ void dessiner_bilan(const t_simulation *sim)
         snprintf(texte, sizeof(texte), "%d", nb_dechets_en_attente_type(sim, (t_type_dechet) t));
         texte_c(texte, x + 860, ly, 26, 1, C_TEXTE);
     }
-    snprintf(texte, sizeof(texte), "Recharges : %d     Déchets encore dans le robot : %d     Détectés : %d",
-             sim->stats.nb_recharges, charge_totale(&sim->robot), detectes);
+    snprintf(texte, sizeof(texte), "Recharges : %d     Dans le robot : %d     Détectés : %d     Pollution : %d %% (max %d %%)",
+             sim->stats.nb_recharges, charge_totale(&sim->robot), detectes, pollution_pourcent(sim),
+             sim->pollution_max * 100 / POLLUTION_MAX);
     texte_c(texte, cx, y + 384, 21, 0, C_TEXTE_DOUX);
 
     bouton(cx, 614, "Rejouer");

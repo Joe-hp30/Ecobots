@@ -289,6 +289,70 @@ static void test_trajets(void)
     VERIFIER(definir_destination(&sim, 4, 9) == 0, "C8  arriver a 0 % hors station est refuse");
 }
 
+static void test_pollution(void)
+{
+    t_simulation sim;
+    int t, i, maxi = 0;
+
+    printf("Pollution de la reserve\n");
+    init_simulation(&sim);
+    VERIFIER(sim.pollution == 0 && pollution_pourcent(&sim) == 0, "N1  au debut, la reserve n'est pas polluee");
+    ajouter_dechet(&sim, 4, 10, PLASTIQUE);
+    for (t = 0; t < DELAI_POLLUTION - 1; t++) {
+        avancer_temps(&sim);
+    }
+    VERIFIER(nb_dechets_qui_polluent(&sim) == 0, "N2  un dechet recent ne pollue pas encore");
+    for (t = 0; t < 2 * DELAI_POLLUTION; t++) {
+        avancer_temps(&sim);
+        if (sim.pollution > maxi) maxi = sim.pollution;
+    }
+    VERIFIER(nb_dechets_qui_polluent(&sim) >= 1 && sim.pollution > 0,
+             "N3  un dechet laisse longtemps au sol fait monter la pollution");
+    VERIFIER(sim.pollution_max == maxi, "N4  la pollution la plus haute est retenue pour le bilan");
+
+    sim.pollution = 500;
+    for (i = 0; i < sim.nb_dechets; i++) {
+        sim.dechets[i].actif = 0;   /* tout est ramasse */
+    }
+    for (t = 0; t < 10 * TICKS_NETTOYAGE; t++) {
+        avancer_temps(&sim);
+    }
+    VERIFIER(sim.pollution < 500, "N5  sans vieux dechets, la nature se remet peu a peu");
+
+    sim.pollution = POLLUTION_MAX - 1;
+    for (i = 0; i < 8; i++) {
+        ajouter_dechet(&sim, 20 + i % 3, 5 + i * 3, VERRE);
+    }
+    for (i = 0; i < sim.nb_dechets; i++) {
+        sim.dechets[i].age = DELAI_POLLUTION;
+    }
+    for (t = 0; t < 100; t++) {
+        avancer_temps(&sim);
+    }
+    VERIFIER(sim.pollution <= POLLUTION_MAX && pollution_pourcent(&sim) <= 100, "N6  jamais plus de 100 %");
+}
+
+static void test_mode_auto(void)
+{
+    t_simulation sim;
+    int t, tries = 0, k;
+
+    printf("Mode automatique\n");
+    init_simulation(&sim);
+    appliquer_commande(&sim, MODE_AUTO);
+    VERIFIER(sim.mode_auto == 1, "U1  la commande MODE_AUTO active le pilote automatique");
+    for (t = 0; t < 5 * 60 * TICKS_PAR_SECONDE; t++) {   /* 5 minutes sans toucher a rien */
+        avancer_temps(&sim);
+    }
+    for (k = 0; k < NB_TYPES_DECHETS; k++) {
+        tries += sim.stats.nb_collectes[k];
+    }
+    VERIFIER(tries > 0, "U2  en 5 minutes, des dechets sont detectes puis tries tout seuls");
+    VERIFIER(sim.stats.nb_pannes == 0, "U3  le pilote automatique rentre se recharger a temps (aucune panne)");
+    appliquer_commande(&sim, MODE_AUTO);
+    VERIFIER(sim.mode_auto == 0, "U4  la meme commande rend la main au joueur");
+}
+
 static void test_recharge(void)
 {
     t_simulation sim;
@@ -406,6 +470,8 @@ int main(void)
     test_apparition();
     test_equilibre_dechets();
     test_trajets();
+    test_pollution();
+    test_mode_auto();
     test_recharge();
     test_technicien();
     test_commandes();
