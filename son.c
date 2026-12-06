@@ -50,13 +50,23 @@ static Sound fabriquer(const t_note *notes, int nb)
         int n = (int) (notes[i].duree * FREQ_ECHANTILLONS);
         float phase = 0.0f;
         for (k = 0; k < n; k++) {
-            float t = (float) k / n;                                     /* 0 -> 1 dans la note */
-            float f = notes[i].f_debut + (notes[i].f_fin - notes[i].f_debut) * t;
-            float enveloppe = fminf(1.0f, k / (0.004f * FREQ_ECHANTILLONS)) * powf(1.0f - t, 1.6f);
-            float onde;
+            float t = (float) k / n;                                     /* avancée dans la note : de 0 à 1 */
+            float f = notes[i].f_debut + (notes[i].f_fin - notes[i].f_debut) * t;   /* la note peut glisser */
+            float volume = 1.0f - t;                                     /* le son s'éteint peu à peu */
+            float onde, carre;
+            if (k < 200) {
+                volume = volume * k / 200.0f;                            /* début en douceur (pas de "clic") */
+            }
             phase += 2.0f * 3.14159265f * f / FREQ_ECHANTILLONS;
-            onde = sinf(phase) * (1.0f - notes[i].carre) + (sinf(phase) > 0 ? 1.0f : -1.0f) * notes[i].carre * 0.5f;
-            ech[pos++] = (short) (onde * enveloppe * 0.8f * 32767.0f);
+            /* surtout une sinusoïde (son doux), avec un peu d'onde carrée (son de jeu vidéo) */
+            if (sinf(phase) > 0) {
+                carre = 1.0f;
+            } else {
+                carre = -1.0f;
+            }
+            onde = sinf(phase) * (1.0f - notes[i].carre) + carre * notes[i].carre * 0.5f;
+            ech[pos] = (short) (onde * volume * 0.8f * 32767.0f);   /* 32767 = valeur maximale d'un short */
+            pos++;
         }
     }
     w.frameCount = (unsigned int) total;
@@ -197,7 +207,11 @@ void jouer_sons(const t_simulation *sim)
             jouer(S_RECHARGE_FINIE);
         }
         if (maintenant.mode_auto != avant.mode_auto) {
-            jouer(maintenant.mode_auto ? S_AUTO_OUI : S_AUTO_NON);
+            if (maintenant.mode_auto) {
+                jouer(S_AUTO_OUI);
+            } else {
+                jouer(S_AUTO_NON);
+            }
         } else if (strcmp(maintenant.message, avant.message) != 0) {
             if (commence_par(sim->message, "Batterie insuffisante") || commence_par(sim->message, "Destination inaccessible")) {
                 jouer(S_REFUS);

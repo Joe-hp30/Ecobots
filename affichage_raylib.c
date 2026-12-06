@@ -24,6 +24,72 @@
 #include "polices.h"
 #include "son.h"
 
+/* ---------- Petites fonctions pour fabriquer les types de raylib ---------- */
+
+/* Un point (x, y) */
+static Vector2 point(float x, float y)
+{
+    Vector2 p;
+    p.x = x;
+    p.y = y;
+    return p;
+}
+
+/* Un rectangle : coin en haut à gauche (x, y), largeur w, hauteur h */
+static Rectangle rect(float x, float y, float w, float h)
+{
+    Rectangle r;
+    r.x = x;
+    r.y = y;
+    r.width = w;
+    r.height = h;
+    return r;
+}
+
+/* Une couleur opaque (rouge, vert, bleu de 0 à 255) */
+static Color rgb(int r, int g, int b)
+{
+    Color c;
+    c.r = (unsigned char) r;
+    c.g = (unsigned char) g;
+    c.b = (unsigned char) b;
+    c.a = 255;
+    return c;
+}
+
+/* Une couleur avec transparence a (0 = invisible, 255 = opaque) */
+static Color rgba(int r, int g, int b, int a)
+{
+    Color c = rgb(r, g, b);
+    c.a = (unsigned char) a;
+    return c;
+}
+
+/* "Si condition, alors si_oui, sinon si_non" : pour choisir une couleur, un texte ou un nombre */
+static Color couleur_si(int condition, Color si_oui, Color si_non)
+{
+    if (condition) {
+        return si_oui;
+    }
+    return si_non;
+}
+
+static const char *texte_si(int condition, const char *si_oui, const char *si_non)
+{
+    if (condition) {
+        return si_oui;
+    }
+    return si_non;
+}
+
+static float nombre_si(int condition, float si_oui, float si_non)
+{
+    if (condition) {
+        return si_oui;
+    }
+    return si_non;
+}
+
 /* ---------- Couleurs ---------- */
 
 static const Color C_HERBE        = {148, 200, 98, 255};
@@ -139,14 +205,23 @@ void charger_ressources(void)
 {
     int codes[191], n = 0, c, g, i;
 
-    for (c = 32; c < 127; c++) codes[n++] = c;     /* ASCII */
-    for (c = 160; c < 256; c++) codes[n++] = c;    /* lettres accentuées (é, è, à, ç...) */
+    for (c = 32; c < 127; c++) {    /* lettres, chiffres et ponctuation (ASCII) */
+        codes[n] = c;
+        n++;
+    }
+    for (c = 160; c < 256; c++) {   /* lettres accentuées (é, è, à, ç...) */
+        codes[n] = c;
+        n++;
+    }
 
     for (g = 0; g < 2; g++) {
         for (i = 0; i < NB_TAILLES; i++) {
-            Font f = (g == 0)
-                ? LoadFontFromMemory(".ttf", POLICE_MOYENNE, (int) sizeof(POLICE_MOYENNE), TAILLES[i], codes, n)
-                : LoadFontFromMemory(".ttf", POLICE_GRASSE, (int) sizeof(POLICE_GRASSE), TAILLES[i], codes, n);
+            Font f;
+            if (g == 0) {
+                f = LoadFontFromMemory(".ttf", POLICE_MOYENNE, (int) sizeof(POLICE_MOYENNE), TAILLES[i], codes, n);
+            } else {
+                f = LoadFontFromMemory(".ttf", POLICE_GRASSE, (int) sizeof(POLICE_GRASSE), TAILLES[i], codes, n);
+            }
             if (f.texture.id == 0) {
                 f = GetFontDefault();   /* au cas où : la police de base de raylib */
             } else {
@@ -191,7 +266,10 @@ static Font police(int gras, float taille)
     }
     for (i = 0; i < NB_TAILLES - 1 && TAILLES[i] < besoin; i++) {
     }
-    return polices[gras ? 1 : 0][i];
+    if (gras) {
+        return polices[1][i];
+    }
+    return polices[0][i];
 }
 
 static float largeur_texte(const char *s, float taille, int gras)
@@ -202,7 +280,7 @@ static float largeur_texte(const char *s, float taille, int gras)
 /* Texte dont le milieu vertical est en "cy" : aligné à gauche (x), centré (x), ou à droite (x) */
 static void texte_g(const char *s, float x, float cy, float taille, int gras, Color c)
 {
-    DrawTextEx(police(gras, taille), s, (Vector2) {x, cy - taille * 0.5f}, taille, 0.0f, c);
+    DrawTextEx(police(gras, taille), s, point(x, cy - taille * 0.5f), taille, 0.0f, c);
 }
 
 static void texte_c(const char *s, float x, float cy, float taille, int gras, Color c)
@@ -222,10 +300,20 @@ static float temps(void) { return (float) GetTime(); }
 /* Rectangle aux coins arrondis, rayon en pixels */
 static void rect_arrondi(float x, float y, float w, float h, float rayon, Color c)
 {
-    float plus_petit = (w < h) ? w : h;
-    float r = (plus_petit > 0.0f) ? 2.0f * rayon / plus_petit : 0.0f;
+    /* raylib attend un arrondi entre 0 et 1 (1 = demi-cercle sur le plus petit côté) */
+    float plus_petit = w;
+    float arrondi = 0.0f;
 
-    DrawRectangleRounded((Rectangle) {x, y, w, h}, r > 1.0f ? 1.0f : r, 8, c);
+    if (h < w) {
+        plus_petit = h;
+    }
+    if (plus_petit > 0.0f) {
+        arrondi = 2.0f * rayon / plus_petit;
+    }
+    if (arrondi > 1.0f) {
+        arrondi = 1.0f;
+    }
+    DrawRectangleRounded(rect(x, y, w, h), arrondi, 8, c);
 }
 
 /* Triangle : raylib veut les sommets dans le sens inverse des aiguilles d'une montre,
@@ -243,7 +331,7 @@ static void triangle(Vector2 a, Vector2 b, Vector2 c, Color couleur)
 
 static void ligne(float x1, float y1, float x2, float y2, float epaisseur, Color c)
 {
-    DrawLineEx((Vector2) {x1, y1}, (Vector2) {x2, y2}, epaisseur, c);
+    DrawLineEx(point(x1, y1), point(x2, y2), epaisseur, c);
 }
 
 static void ombre(float cx, float cy, float rx, float ry)
@@ -251,14 +339,38 @@ static void ombre(float cx, float cy, float rx, float ry)
     DrawEllipse((int) cx, (int) cy, rx, ry, Fade(BLACK, 0.18f));
 }
 
-/* Nombre pseudo-aléatoire fixe pour une case : varie le décor sans qu'il bouge d'une image à l'autre */
-static unsigned int hasard_case(int lig, int col, unsigned int sel)
+/* Nombres "au hasard" pour varier le décor (touffes d'herbe, arbres, montagnes...).
+ * Le décor ne doit pas bouger d'une image à l'autre : on tire une seule fois au lancement un grand
+ * tableau de nombres au hasard, puis chaque case lit toujours la même place dans ce tableau.
+ * "sel" permet d'avoir plusieurs nombres différents pour la même case. */
+#define TAILLE_HASARD 4096
+static int table_hasard[TAILLE_HASARD];
+static int table_hasard_prete = 0;
+
+static unsigned int hasard_case(int lig, int col, int sel)
 {
-    unsigned int h = (unsigned int) lig * 73856093u ^ (unsigned int) col * 19349663u ^ sel * 83492791u;
-    h ^= h >> 13;
-    h *= 0x5bd1e995u;
-    h ^= h >> 15;
-    return h;
+    int i;
+
+    if (!table_hasard_prete) {
+        for (i = 0; i < TAILLE_HASARD; i++) {
+            table_hasard[i] = rand();
+        }
+        table_hasard_prete = 1;
+    }
+    i = (lig * 131 + col * 37 + sel * 7919) % TAILLE_HASARD;
+    if (i < 0) {
+        i = -i;
+    }
+    return (unsigned int) table_hasard[i];
+}
+
+/* L'engin que le joueur pilote en ce moment */
+static const t_engin *engin_suivi(const t_simulation *sim)
+{
+    if (sim->engin_actif == DRONE) {
+        return &sim->drone;
+    }
+    return &sim->robot;
 }
 
 /* ---------- Coordonnées ---------- */
@@ -268,7 +380,7 @@ static float ecran_y(int lig) { return bandeau + (float) (lig * TAILLE_CASE); }
 
 static Vector2 centre_case(t_position p)
 {
-    return (Vector2) {ecran_x(p.col) + TAILLE_CASE / 2.0f, ecran_y(p.lig) + TAILLE_CASE / 2.0f};
+    return point(ecran_x(p.col) + TAILLE_CASE / 2.0f, ecran_y(p.lig) + TAILLE_CASE / 2.0f);
 }
 
 static int vue_classique;   /* défini plus bas, avec la vue « Factorio » */
@@ -331,52 +443,56 @@ static void dessiner_sol(t_case terrain, int lig, int col)
     unsigned int h = hasard_case(lig, col, 1);
 
     switch (terrain) {
-        case FORET:   DrawRectangleRec((Rectangle) {x, y, TAILLE_CASE, TAILLE_CASE}, C_SOL_FORET); break;
-        case FALAISE: DrawRectangleRec((Rectangle) {x, y, TAILLE_CASE, TAILLE_CASE}, C_SOL_FALAISE); break;
+        case FORET:   DrawRectangleRec(rect(x, y, TAILLE_CASE, TAILLE_CASE), C_SOL_FORET); break;
+        case FALAISE: DrawRectangleRec(rect(x, y, TAILLE_CASE, TAILLE_CASE), C_SOL_FALAISE); break;
         case EAU:
-            DrawRectangleRec((Rectangle) {x, y, TAILLE_CASE, TAILLE_CASE}, (h % 3 == 0) ? C_EAU_SOMBRE : C_EAU);
+            DrawRectangleRec(rect(x, y, TAILLE_CASE, TAILLE_CASE), couleur_si(h % 3 == 0, C_EAU_SOMBRE, C_EAU));
             break;
         default:
-            DrawRectangleRec((Rectangle) {x, y, TAILLE_CASE, TAILLE_CASE}, (h % 4 == 0) ? C_HERBE_CLAIRE : C_HERBE);
+            DrawRectangleRec(rect(x, y, TAILLE_CASE, TAILLE_CASE), couleur_si(h % 4 == 0, C_HERBE_CLAIRE, C_HERBE));
             break;
     }
 }
 
-static void dessiner_herbe(float x, float y, unsigned int h)
+static void dessiner_herbe(float x, float y, int lig, int col)
 {
-    float tx = x + 6 + (float) (h % 18), ty = y + 10 + (float) ((h >> 5) % 16);
+    float tx = x + 6 + hasard_case(lig, col, 3) % 18;   /* position de la touffe dans la case */
+    float ty = y + 10 + hasard_case(lig, col, 4) % 16;
 
     /* petite touffe */
     ligne(tx, ty, tx - 2, ty - 5, 1.5f, C_TOUFFE);
     ligne(tx + 2, ty, tx + 2, ty - 6, 1.5f, C_TOUFFE);
     ligne(tx + 4, ty, tx + 6, ty - 4, 1.5f, C_TOUFFE);
     /* une fleur de temps en temps */
-    if ((h >> 9) % 7 == 0) {
-        float fx = x + 4 + (float) ((h >> 12) % 24), fy = y + 4 + (float) ((h >> 17) % 24);
-        DrawCircleV((Vector2) {fx, fy}, 2.2f, ((h >> 20) % 2) ? C_FLEUR : C_FLEUR2);
+    if (hasard_case(lig, col, 5) % 7 == 0) {
+        float fx = x + 4 + hasard_case(lig, col, 6) % 24;
+        float fy = y + 4 + hasard_case(lig, col, 7) % 24;
+        DrawCircleV(point(fx, fy), 2.2f, couleur_si(hasard_case(lig, col, 8) % 2 == 1, C_FLEUR, C_FLEUR2));
     }
 }
 
 static void dessiner_arbre(float cx, float cy, float r)
 {
     ombre(cx + 2, cy + r * 0.8f, r * 1.05f, r * 0.45f);
-    DrawCircleV((Vector2) {cx, cy}, r, C_ARBRE_SOMBRE);
-    DrawCircleV((Vector2) {cx - r * 0.15f, cy - r * 0.15f}, r * 0.78f, C_ARBRE);
-    DrawCircleV((Vector2) {cx - r * 0.38f, cy - r * 0.4f}, r * 0.32f, C_ARBRE_CLAIR);
+    DrawCircleV(point(cx, cy), r, C_ARBRE_SOMBRE);
+    DrawCircleV(point(cx - r * 0.15f, cy - r * 0.15f), r * 0.78f, C_ARBRE);
+    DrawCircleV(point(cx - r * 0.38f, cy - r * 0.4f), r * 0.32f, C_ARBRE_CLAIR);
 }
 
 static void dessiner_montagne(float x, float y, unsigned int h)
 {
-    float j = (float) (h % 7) - 3.0f;
-    Vector2 sommet = {x + 16 + j, y + 3};
-    Vector2 gauche = {x + 1, y + 29}, milieu = {x + 18 + j * 0.5f, y + 29}, droite = {x + 31, y + 29};
+    float j = (float) (h % 7) - 3.0f;   /* le sommet est un peu décalé, différemment pour chaque case */
+    Vector2 sommet = point(x + 16 + j, y + 3);
+    Vector2 gauche = point(x + 1, y + 29);
+    Vector2 milieu = point(x + 18 + j * 0.5f, y + 29);
+    Vector2 droite = point(x + 31, y + 29);
 
     triangle(sommet, gauche, milieu, C_ROCHE_CLAIRE);
     triangle(sommet, milieu, droite, C_ROCHE_SOMBRE);
     /* neige au sommet */
-    triangle(sommet, (Vector2) {sommet.x - 5, sommet.y + 8}, (Vector2) {sommet.x + 4.5f, sommet.y + 8}, C_NEIGE);
-    if ((h >> 4) % 3 == 0) {
-        DrawCircleV((Vector2) {x + 26, y + 25}, 3.0f, C_ROCHE_SOMBRE);
+    triangle(sommet, point(sommet.x - 5, sommet.y + 8), point(sommet.x + 4.5f, sommet.y + 8), C_NEIGE);
+    if ((h / 16) % 3 == 0) {
+        DrawCircleV(point(x + 26, y + 25), 3.0f, C_ROCHE_SOMBRE);
     }
 }
 
@@ -384,7 +500,8 @@ static void dessiner_vagues(float x, float y, int lig, int col, unsigned int h)
 {
     float t = temps();
     float o = 3.0f * sinf(t * 1.4f + col * 0.9f + lig * 0.6f);
-    float vx = x + 4 + (float) (h % 12), vy = y + 8 + (float) ((h >> 6) % 16);
+    float vx = x + 4 + (float) (h % 12);
+    float vy = y + 8 + (float) ((h / 64) % 16);
 
     if (h % 3 == 0) {
         return;   /* pas de vague partout : l'eau a l'air plus naturelle */
@@ -399,28 +516,28 @@ static void dessiner_station(float x, float y)
     float cx = x + 16, cy = y + 16;
     float lueur = 0.18f + 0.12f * sinf(temps() * 3.0f);
 
-    DrawCircleV((Vector2) {cx, cy}, 18.0f, Fade(C_STATION, lueur));
+    DrawCircleV(point(cx, cy), 18.0f, Fade(C_STATION, lueur));
     rect_arrondi(x + 3, y + 3, 26, 26, 7, C_STATION);
     rect_arrondi(x + 5.5f, y + 5.5f, 21, 21, 5, C_SOCLE);
     /* éclair */
-    triangle((Vector2) {cx + 3, y + 7}, (Vector2) {cx - 6, cy + 2}, (Vector2) {cx + 1, cy + 2}, C_STATION);
-    triangle((Vector2) {cx - 1, cy - 2}, (Vector2) {cx - 3, y + 25}, (Vector2) {cx + 6, cy - 2}, C_STATION);
+    triangle(point(cx + 3, y + 7), point(cx - 6, cy + 2), point(cx + 1, cy + 2), C_STATION);
+    triangle(point(cx - 1, cy - 2), point(cx - 3, y + 25), point(cx + 6, cy - 2), C_STATION);
 }
 
 static void dessiner_maison(float x, float y)
 {
     ombre(x + 17, y + 28, 14, 3.5f);
-    DrawRectangleRec((Rectangle) {x + 22, y + 5, 4, 8}, C_BOIS);                  /* cheminée */
-    DrawRectangleRec((Rectangle) {x + 6, y + 14, 20, 14}, C_MUR);                 /* murs */
-    triangle((Vector2) {x + 2, y + 15}, (Vector2) {x + 16, y + 3}, (Vector2) {x + 30, y + 15}, C_TOIT);
-    DrawRectangleRec((Rectangle) {x + 14, y + 19, 5, 9}, C_BOIS);                 /* porte */
-    DrawRectangleRec((Rectangle) {x + 8, y + 18, 4, 4}, C_VITRE);                 /* fenêtres */
-    DrawRectangleRec((Rectangle) {x + 21, y + 18, 4, 4}, C_VITRE);
+    DrawRectangleRec(rect(x + 22, y + 5, 4, 8), C_BOIS);                  /* cheminée */
+    DrawRectangleRec(rect(x + 6, y + 14, 20, 14), C_MUR);                 /* murs */
+    triangle(point(x + 2, y + 15), point(x + 16, y + 3), point(x + 30, y + 15), C_TOIT);
+    DrawRectangleRec(rect(x + 14, y + 19, 5, 9), C_BOIS);                 /* porte */
+    DrawRectangleRec(rect(x + 8, y + 18, 4, 4), C_VITRE);                 /* fenêtres */
+    DrawRectangleRec(rect(x + 21, y + 18, 4, 4), C_VITRE);
 }
 
 static Color plus_sombre(Color c, float k)
 {
-    return (Color) {(unsigned char) (c.r * k), (unsigned char) (c.g * k), (unsigned char) (c.b * k), c.a};
+    return rgba((unsigned char) (c.r * k), (unsigned char) (c.g * k), (unsigned char) (c.b * k), c.a);
 }
 
 static void dessiner_centre(float x, float y, t_type_dechet type)
@@ -442,12 +559,12 @@ static void dessiner_decor(t_case terrain, int lig, int col)
     switch (terrain) {
         case LIBRE:
             if (h % 3 == 0) {
-                dessiner_herbe(x, y, h);
+                dessiner_herbe(x, y, lig, col);
             }
             break;
         case FORET:
-            dessiner_arbre(x + 10 + (float) (h % 5), y + 11 + (float) ((h >> 4) % 4), 8.5f);
-            dessiner_arbre(x + 21 - (float) ((h >> 8) % 4), y + 21 + (float) ((h >> 12) % 4), 7.5f);
+            dessiner_arbre(x + 10 + hasard_case(lig, col, 10) % 5, y + 11 + hasard_case(lig, col, 11) % 4, 8.5f);
+            dessiner_arbre(x + 21 - hasard_case(lig, col, 12) % 4, y + 21 + hasard_case(lig, col, 13) % 4, 7.5f);
             break;
         case FALAISE: dessiner_montagne(x, y, h); break;
         case EAU:     dessiner_vagues(x, y, lig, col, h); break;
@@ -474,20 +591,20 @@ static void icone_dechet(Vector2 c, t_type_dechet type, float k)
         case PLASTIQUE:   /* bouteille */
             rect_arrondi(c.x - 5 * k, c.y - 6 * k, 10 * k, 13 * k, 3 * k, contour);
             rect_arrondi(c.x - 4 * k, c.y - 5 * k, 8 * k, 11 * k, 2.5f * k, col);
-            DrawRectangleRec((Rectangle) {c.x - 2 * k, c.y - 8 * k, 4 * k, 3 * k}, col);
-            DrawRectangleRec((Rectangle) {c.x - 2.5f * k, c.y - 10 * k, 5 * k, 2.5f * k}, plus_sombre(col, 0.7f));
+            DrawRectangleRec(rect(c.x - 2 * k, c.y - 8 * k, 4 * k, 3 * k), col);
+            DrawRectangleRec(rect(c.x - 2.5f * k, c.y - 10 * k, 5 * k, 2.5f * k), plus_sombre(col, 0.7f));
             ligne(c.x - 1.5f * k, c.y - 3 * k, c.x - 1.5f * k, c.y + 3 * k, 1.2f * k, Fade(WHITE, 0.6f));
             break;
         case VERRE:       /* bocal */
             rect_arrondi(c.x - 6 * k, c.y - 5 * k, 12 * k, 12 * k, 3.5f * k, contour);
             rect_arrondi(c.x - 5 * k, c.y - 4 * k, 10 * k, 10 * k, 3 * k, col);
-            rect_arrondi(c.x - 5.5f * k, c.y - 7.5f * k, 11 * k, 3.5f * k, 1 * k, (Color) {150, 160, 170, 255});
+            rect_arrondi(c.x - 5.5f * k, c.y - 7.5f * k, 11 * k, 3.5f * k, 1 * k, rgb(150, 160, 170));
             ligne(c.x - 2.5f * k, c.y - 2 * k, c.x - 2.5f * k, c.y + 3 * k, 1.5f * k, Fade(WHITE, 0.65f));
             break;
         default:          /* canette */
             rect_arrondi(c.x - 5.5f * k, c.y - 7 * k, 11 * k, 14 * k, 2 * k, contour);
-            DrawRectangleRec((Rectangle) {c.x - 4.5f * k, c.y - 6 * k, 9 * k, 12 * k}, col);
-            DrawEllipse((int) c.x, (int) (c.y - 6 * k), 4.5f * k, 1.6f * k, (Color) {220, 220, 228, 255});
+            DrawRectangleRec(rect(c.x - 4.5f * k, c.y - 6 * k, 9 * k, 12 * k), col);
+            DrawEllipse((int) c.x, (int) (c.y - 6 * k), 4.5f * k, 1.6f * k, rgb(220, 220, 228));
             ligne(c.x - 4.5f * k, c.y + 2 * k, c.x + 4.5f * k, c.y + 2 * k, 1.2f * k, plus_sombre(col, 0.7f));
             break;
     }
@@ -508,47 +625,55 @@ static void dessiner_dechet(const t_dechet *d)
 /* Drone centré en c, k = échelle. Les hélices tournent s'il vole. */
 static void icone_drone(Vector2 c, Color couleur, float k, int helices_tournent)
 {
-    float angle = helices_tournent ? temps() * 22.0f : 0.6f;
+    float angle = nombre_si(helices_tournent, temps() * 22.0f, 0.6f);   /* les hélices tournent avec le temps */
     int i;
 
     ligne(c.x - 9 * k, c.y - 9 * k, c.x + 9 * k, c.y + 9 * k, 3 * k, C_METAL_FONCE);
     ligne(c.x - 9 * k, c.y + 9 * k, c.x + 9 * k, c.y - 9 * k, 3 * k, C_METAL_FONCE);
     for (i = 0; i < 4; i++) {
-        float rx = c.x + ((i % 2) ? 9.0f : -9.0f) * k, ry = c.y + ((i / 2) ? 9.0f : -9.0f) * k;
+        float rx = c.x + nombre_si(i % 2 == 1, 9.0f, -9.0f) * k;   /* les 4 coins : gauche/droite... */
+        float ry = c.y + nombre_si(i / 2 == 1, 9.0f, -9.0f) * k;   /* ...et haut/bas */
         float a = angle + i * 0.8f, dx = cosf(a) * 6.0f * k, dy = sinf(a) * 6.0f * k;
-        DrawCircleV((Vector2) {rx, ry}, 6.0f * k, Fade(WHITE, 0.45f));
+        DrawCircleV(point(rx, ry), 6.0f * k, Fade(WHITE, 0.45f));
         ligne(rx - dx, ry - dy, rx + dx, ry + dy, 2.0f * k, C_METAL_FONCE);
-        DrawCircleV((Vector2) {rx, ry}, 1.6f * k, C_METAL_FONCE);
+        DrawCircleV(point(rx, ry), 1.6f * k, C_METAL_FONCE);
     }
     rect_arrondi(c.x - 6.5f * k, c.y - 6.5f * k, 13 * k, 13 * k, 4 * k, couleur);
     DrawCircleV(c, 2.2f * k, WHITE);
 }
 
 /* Robot centré en c ; charge = déchets transportés par type (ou NULL) */
+/* Bord gauche d'un morceau du robot qui commence à "a" et fait "w" de large (en unités du dessin).
+ * Si le robot est retourné (sens = -1), le morceau passe de l'autre côté, comme dans un miroir. */
+static float x_robot(float cx, float a, float w, float k, float sens)
+{
+    if (sens > 0) {
+        return cx + a * k;
+    }
+    return cx - (a + w) * k;
+}
+
 /* Robot centré en c ; charge = déchets transportés par type (ou NULL) ;
  * sens = 1 : cabine à gauche (il roule vers la gauche), -1 : retourné (il roule vers la droite) */
 static void icone_robot_sens(Vector2 c, Color couleur, float k, const int *charge, float sens)
 {
     int t, n, slot = 0;
-    /* x d'un rectangle qui commence à "a" (en unités du dessin) et fait "w" de large, retourné si besoin */
-#define RX(a, w) (sens > 0 ? c.x + (a) * k : c.x - ((a) + (w)) * k)
 
     for (n = -1; n <= 1; n++) {   /* roues */
-        DrawCircleV((Vector2) {c.x + n * 8.0f * k, c.y + 7 * k}, 3.8f * k, C_METAL_FONCE);
-        DrawCircleV((Vector2) {c.x + n * 8.0f * k, c.y + 7 * k}, 1.5f * k, (Color) {150, 156, 166, 255});
+        DrawCircleV(point(c.x + n * 8.0f * k, c.y + 7 * k), 3.8f * k, C_METAL_FONCE);
+        DrawCircleV(point(c.x + n * 8.0f * k, c.y + 7 * k), 1.5f * k, rgb(150, 156, 166));
     }
     rect_arrondi(c.x - 12 * k, c.y - 5 * k, 24 * k, 12 * k, 3.5f * k, couleur);
-    rect_arrondi(RX(-11, 9), c.y - 12 * k, 9 * k, 8 * k, 2 * k, plus_sombre(couleur, 0.78f));      /* cabine */
-    DrawRectangleRec((Rectangle) {RX(-9.5f, 6), c.y - 10.5f * k, 6 * k, 4 * k}, C_VITRE);
-    rect_arrondi(RX(-0.5f, 12), c.y - 10 * k, 12 * k, 6 * k, 1.5f * k, C_METAL_FONCE);               /* benne */
+    rect_arrondi(x_robot(c.x, -11, 9, k, sens), c.y - 12 * k, 9 * k, 8 * k, 2 * k, plus_sombre(couleur, 0.78f));      /* cabine */
+    DrawRectangleRec(rect(x_robot(c.x, -9.5f, 6, k, sens), c.y - 10.5f * k, 6 * k, 4 * k), C_VITRE);
+    rect_arrondi(x_robot(c.x, -0.5f, 12, k, sens), c.y - 10 * k, 12 * k, 6 * k, 1.5f * k, C_METAL_FONCE);               /* benne */
     if (charge != NULL) {
         for (t = 0; t < NB_TYPES_DECHETS; t++) {
             for (n = 0; n < charge[t] && slot < CAPACITE_ROBOT; n++, slot++) {
-                DrawCircleV((Vector2) {c.x + sens * (2.5f + slot * 3.5f) * k, c.y - 9 * k}, 2.0f * k, C_TYPE[t]);
+                DrawCircleV(point(c.x + sens * (2.5f + slot * 3.5f) * k, c.y - 9 * k), 2.0f * k, C_TYPE[t]);
             }
         }
     }
-#undef RX
 }
 
 static void icone_robot(Vector2 c, Color couleur, float k, const int *charge)
@@ -559,17 +684,17 @@ static void icone_robot(Vector2 c, Color couleur, float k, const int *charge)
 /* Technicien centré en c ; marche = jambes animées */
 static void icone_technicien(Vector2 c, float k, int marche)
 {
-    float pas = marche ? 2.5f * sinf(temps() * 12.0f) : 0.0f;
+    float pas = nombre_si(marche, 2.5f * sinf(temps() * 12.0f), 0.0f);   /* les jambes se balancent */
 
     ligne(c.x - 2 * k, c.y + 4 * k, c.x - 3 * k + pas * k, c.y + 12 * k, 2.6f * k, C_PANTALON);
     ligne(c.x + 2 * k, c.y + 4 * k, c.x + 3 * k - pas * k, c.y + 12 * k, 2.6f * k, C_PANTALON);
     ligne(c.x - 5 * k, c.y - 2 * k, c.x - 7 * k, c.y + 5 * k, 2.4f * k, C_GILET);
     ligne(c.x + 5 * k, c.y - 2 * k, c.x + 7 * k, c.y + 5 * k, 2.4f * k, C_GILET);
     rect_arrondi(c.x - 5 * k, c.y - 4 * k, 10 * k, 10 * k, 3 * k, C_GILET);
-    ligne(c.x - 5 * k, c.y + 1 * k, c.x + 5 * k, c.y + 1 * k, 1.5f * k, (Color) {255, 236, 120, 255});
-    DrawCircleV((Vector2) {c.x, c.y - 8 * k}, 4.4f * k, C_PEAU);
+    ligne(c.x - 5 * k, c.y + 1 * k, c.x + 5 * k, c.y + 1 * k, 1.5f * k, rgb(255, 236, 120));
+    DrawCircleV(point(c.x, c.y - 8 * k), 4.4f * k, C_PEAU);
     rect_arrondi(c.x - 4.6f * k, c.y - 13.5f * k, 9.2f * k, 4.5f * k, 2 * k, C_DRONE);           /* casquette */
-    DrawRectangleRec((Rectangle) {c.x - 1 * k, c.y - 10.5f * k, 6.5f * k, 1.6f * k}, C_DRONE);
+    DrawRectangleRec(rect(c.x - 1 * k, c.y - 10.5f * k, 6.5f * k, 1.6f * k), C_DRONE);
 }
 
 /* Anneau qui montre l'état : pulsation blanche = piloté, rouge = panne, arc vert = recharge */
@@ -580,7 +705,7 @@ static void dessiner_etat(const t_engin *engin, Vector2 c, int pilote)
     if (engin->etat == EN_PANNE) {
         float a = 0.5f + 0.5f * sinf(t * 8.0f);
         DrawRing(c, 15.0f, 18.0f, 0.0f, 360.0f, 40, Fade(C_BAT_FAIBLE, 0.4f + 0.6f * a));
-        DrawCircleV((Vector2) {c.x + 13, c.y - 13}, 7.0f, C_BAT_FAIBLE);
+        DrawCircleV(point(c.x + 13, c.y - 13), 7.0f, C_BAT_FAIBLE);
         texte_c("!", c.x + 13, c.y - 13, 16, 1, WHITE);
     } else if (engin->etat == EN_RECHARGE) {
         float part = (float) (engin->duree_recharge - engin->temps_recharge) / (float) engin->duree_recharge;
@@ -605,7 +730,7 @@ static void dessiner_drone(const t_engin *drone, int pilote)
     }
     ombre(c.x + 3, c.y + 11, 10, 3.5f);
     dessiner_etat(drone, c, pilote);
-    icone_drone(corps, vole || drone->etat == EN_RECHARGE ? C_DRONE : C_EN_PANNE, 1.0f, vole);
+    icone_drone(corps, couleur_si(vole || drone->etat == EN_RECHARGE, C_DRONE, C_EN_PANNE), 1.0f, vole);
 }
 
 static void dessiner_robot(const t_engin *robot, int pilote)
@@ -617,7 +742,7 @@ static void dessiner_robot(const t_engin *robot, int pilote)
     }
     ombre(c.x, c.y + 11, 13, 3.5f);
     dessiner_etat(robot, c, pilote);
-    icone_robot(c, robot->etat == EN_PANNE ? C_EN_PANNE : C_ROBOT, 1.0f, robot->charge);
+    icone_robot(c, couleur_si(robot->etat == EN_PANNE, C_EN_PANNE, C_ROBOT), 1.0f, robot->charge);
 }
 
 static void dessiner_technicien(const t_simulation *sim)
@@ -674,14 +799,14 @@ static void logo(Vector2 c, float r)
 {
     int i;
 
-    DrawCircleV(c, r, (Color) {76, 170, 96, 255});
+    DrawCircleV(c, r, rgb(76, 170, 96));
     for (i = 0; i < 3; i++) {   /* trois flèches qui tournent : le recyclage */
         float a = temps() * 30.0f + i * 120.0f;
         float rad = (a + 95.0f) * DEG2RAD;
         DrawRing(c, r * 0.42f, r * 0.62f, a, a + 85.0f, 12, WHITE);
-        triangle((Vector2) {c.x + cosf(rad) * r * 0.30f, c.y + sinf(rad) * r * 0.30f},
-                 (Vector2) {c.x + cosf(rad) * r * 0.74f, c.y + sinf(rad) * r * 0.74f},
-                 (Vector2) {c.x + cosf(rad + 0.45f) * r * 0.52f, c.y + sinf(rad + 0.45f) * r * 0.52f}, WHITE);
+        triangle(point(c.x + cosf(rad) * r * 0.30f, c.y + sinf(rad) * r * 0.30f),
+                 point(c.x + cosf(rad) * r * 0.74f, c.y + sinf(rad) * r * 0.74f),
+                 point(c.x + cosf(rad + 0.45f) * r * 0.52f, c.y + sinf(rad + 0.45f) * r * 0.52f), WHITE);
     }
 }
 
@@ -705,16 +830,16 @@ static void dessiner_bandeau(const t_simulation *sim)
     if (k > 1.4f) {
         k = 1.4f;   /* le titre grandit un peu avec le bandeau */
     }
-    DrawRectangleRec((Rectangle) {0, 0, LARGEUR_FENETRE, bandeau}, C_VERT_FONCE);
-    logo((Vector2) {18 + 16 * k, cy}, 18 * k);
+    DrawRectangleRec(rect(0, 0, LARGEUR_FENETRE, bandeau), C_VERT_FONCE);
+    logo(point(18 + 16 * k, cy), 18 * k);
     texte_g("EcoBots", 26 + 36 * k, cy, 36 * k, 1, WHITE);
     texte_g("Protection d'une réserve naturelle", 32 + 36 * k + largeur_texte("EcoBots", 36 * k, 1), cy + 2,
             22 * k, 0, C_TEXTE_CLAIR);
 
     snprintf(texte, sizeof(texte), "%02d:%02d", secondes / 60, secondes % 60);
     pastille(LARGEUR_FENETRE - 18, cy, texte, 26, C_VERT_MOYEN, WHITE, &x);
-    snprintf(texte, sizeof(texte), "Pilote : %s", sim->engin_actif == DRONE ? "drone" : "robot");
-    pastille(x - 10, cy, texte, 22, sim->engin_actif == DRONE ? C_DRONE : C_ROBOT, WHITE, &x);
+    snprintf(texte, sizeof(texte), "Pilote : %s", texte_si(sim->engin_actif == DRONE, "drone", "robot"));
+    pastille(x - 10, cy, texte, 22, couleur_si(sim->engin_actif == DRONE, C_DRONE, C_ROBOT), WHITE, &x);
     if (sim->mode_auto) {
         pastille(x - 10, cy, "Mode auto", 22, C_BAT_OK, WHITE, &x);
     }
@@ -740,7 +865,7 @@ static Color couleur_batterie(int batterie)
 static void ligne_engin(float x, float y, float w, const t_engin *engin, int pilote, int est_drone)
 {
     char texte[48];
-    Color accent = est_drone ? C_DRONE : C_ROBOT;
+    Color accent = couleur_si(est_drone, C_DRONE, C_ROBOT);
     float bx = x + 54, bw = w - 54 - 72;
     int b = engin->batterie, hors_service = (engin->etat == EN_PANNE || engin->etat == TRANSPORTE);
 
@@ -749,11 +874,11 @@ static void ligne_engin(float x, float y, float w, const t_engin *engin, int pil
         rect_arrondi(x + 6, y + 9, 4, 38, 2, accent);
     }
     if (est_drone) {
-        icone_drone((Vector2) {x + 31, y + 28}, hors_service ? C_EN_PANNE : C_DRONE, 0.85f, engin->etat == OPERATIONNEL);
+        icone_drone(point(x + 31, y + 28), couleur_si(hors_service, C_EN_PANNE, C_DRONE), 0.85f, engin->etat == OPERATIONNEL);
     } else {
-        icone_robot((Vector2) {x + 31, y + 30}, hors_service ? C_EN_PANNE : C_ROBOT, 0.9f, engin->charge);
+        icone_robot(point(x + 31, y + 30), couleur_si(hors_service, C_EN_PANNE, C_ROBOT), 0.9f, engin->charge);
     }
-    texte_g(est_drone ? "Drone" : "Robot", bx, y + 16, 24, 1, C_TEXTE);
+    texte_g(texte_si(est_drone, "Drone", "Robot"), bx, y + 16, 24, 1, C_TEXTE);
 
     /* état, à droite du nom */
     switch (engin->etat) {
@@ -772,13 +897,16 @@ static void ligne_engin(float x, float y, float w, const t_engin *engin, int pil
     }
 
     /* jauge */
-    rect_arrondi(bx, y + 34, bw, 11, 5.5f, (Color) {226, 232, 224, 255});
+    rect_arrondi(bx, y + 34, bw, 11, 5.5f, rgb(226, 232, 224));
     if (b > 0) {
         float plein = bw * b / BATTERIE_MAX;
-        rect_arrondi(bx, y + 34, plein < 11 ? 11 : plein, 11, 5.5f, couleur_batterie(b));
+        if (plein < 11) {
+            plein = 11;   /* même presque vide, la jauge reste un petit rond visible */
+        }
+        rect_arrondi(bx, y + 34, plein, 11, 5.5f, couleur_batterie(b));
     }
     snprintf(texte, sizeof(texte), "%d %%", b);
-    texte_d(texte, x + w - 14, y + 39, 23, 1, b <= SEUIL_BATTERIE_FAIBLE ? C_BAT_FAIBLE : C_TEXTE);
+    texte_d(texte, x + w - 14, y + 39, 23, 1, couleur_si(b <= SEUIL_BATTERIE_FAIBLE, C_BAT_FAIBLE, C_TEXTE));
 }
 
 /* Touche de clavier dessinée, suivie de sa description */
@@ -786,8 +914,8 @@ static void touche(float x, float cy, const char *s, float x_texte, const char *
 {
     float w = largeur_texte(s, 17, 1) + 14;
 
-    rect_arrondi(x, cy - 11, w, 24, 6, (Color) {200, 208, 198, 255});
-    rect_arrondi(x, cy - 12, w, 22, 6, (Color) {244, 246, 242, 255});
+    rect_arrondi(x, cy - 11, w, 24, 6, rgb(200, 208, 198));
+    rect_arrondi(x, cy - 12, w, 22, 6, rgb(244, 246, 242));
     texte_c(s, x + w / 2, cy - 1, 17, 1, C_TEXTE);
     texte_g(description, x_texte, cy, 18, 0, C_TEXTE_DOUX);
 }
@@ -821,18 +949,18 @@ static void texte_sur_deux_lignes(const char *s, float x, float cy1, float ecart
 static void dessiner_panneau(const t_simulation *sim)
 {
     const t_technicien *tech = &sim->technicien;
-    const char *cible = (tech->cible == DRONE) ? "drone" : "robot";
+    const char *cible = texte_si(tech->cible == DRONE, "drone", "robot");
     float x0 = LARGEUR_GRILLE, x = x0 + 12, w = LARGEUR_PANNEAU - 24, y = bandeau + 10, h;
     /* Si le panneau est plus haut que nécessaire, on espace un peu les cartes (et le message prend le reste) */
     float ecart = (HAUTEUR_GRILLE - 20 - (184 + 62 + 146 + 76 + 140 + 76)) / 5.0f;
     float colonnes[3];
     char texte[96];
-    Color point;
+    Color couleur_point;
     int t, k, slot;
 
     if (ecart < 10) ecart = 10;
     if (ecart > 30) ecart = 30;
-    DrawRectangleRec((Rectangle) {x0, bandeau, LARGEUR_PANNEAU, HAUTEUR_GRILLE}, C_PANNEAU);
+    DrawRectangleRec(rect(x0, bandeau, LARGEUR_PANNEAU, HAUTEUR_GRILLE), C_PANNEAU);
 
     /* --- Engins --- */
     carte(x, y, w, 184);
@@ -842,29 +970,29 @@ static void dessiner_panneau(const t_simulation *sim)
     /* benne du robot */
     texte_g("Benne", x + 54, y + 168, 19, 0, C_TEXTE_DOUX);
     for (k = 0; k < CAPACITE_ROBOT; k++) {
-        rect_arrondi(x + 112 + k * 30, y + 155, 26, 26, 6, (Color) {236, 240, 234, 255});
+        rect_arrondi(x + 112 + k * 30, y + 155, 26, 26, 6, rgb(236, 240, 234));
     }
     slot = 0;
     for (t = 0; t < NB_TYPES_DECHETS; t++) {
         for (k = 0; k < sim->robot.charge[t] && slot < CAPACITE_ROBOT; k++, slot++) {
-            icone_dechet((Vector2) {x + 125 + slot * 30, y + 169}, (t_type_dechet) t, 0.8f);
+            icone_dechet(point(x + 125 + slot * 30, y + 169), (t_type_dechet) t, 0.8f);
         }
     }
     snprintf(texte, sizeof(texte), "%d / %d", charge_totale(&sim->robot), CAPACITE_ROBOT);
-    texte_d(texte, x + w - 14, y + 168, 22, 1, charge_totale(&sim->robot) == CAPACITE_ROBOT ? C_BAT_MOYEN : C_TEXTE);
+    texte_d(texte, x + w - 14, y + 168, 22, 1, couleur_si(charge_totale(&sim->robot) == CAPACITE_ROBOT, C_BAT_MOYEN, C_TEXTE));
     y += 184 + ecart;
 
     /* --- Technicien --- */
     carte(x, y, w, 62);
-    icone_technicien((Vector2) {x + 29, y + 33}, 1.1f, tech->etat != A_LA_MAISON);
+    icone_technicien(point(x + 29, y + 33), 1.1f, tech->etat != A_LA_MAISON);
     texte_g("Technicien", x + 54, y + 20, 23, 1, C_TEXTE);
     switch (tech->etat) {
-        case A_LA_MAISON: snprintf(texte, sizeof(texte), "À la maison, prêt à intervenir"); point = C_BAT_OK; break;
-        case VA_CHERCHER: snprintf(texte, sizeof(texte), "Va chercher le %s", cible); point = C_BAT_MOYEN; break;
-        case RAMENE:      snprintf(texte, sizeof(texte), "Porte le %s à la station", cible); point = C_BAT_MOYEN; break;
-        default:          snprintf(texte, sizeof(texte), "Rentre chez lui"); point = C_BAT_OK; break;
+        case A_LA_MAISON: snprintf(texte, sizeof(texte), "À la maison, prêt à intervenir"); couleur_point = C_BAT_OK; break;
+        case VA_CHERCHER: snprintf(texte, sizeof(texte), "Va chercher le %s", cible); couleur_point = C_BAT_MOYEN; break;
+        case RAMENE:      snprintf(texte, sizeof(texte), "Porte le %s à la station", cible); couleur_point = C_BAT_MOYEN; break;
+        default:          snprintf(texte, sizeof(texte), "Rentre chez lui"); couleur_point = C_BAT_OK; break;
     }
-    DrawCircleV((Vector2) {x + 60, y + 44}, 4.5f, point);
+    DrawCircleV(point(x + 60, y + 44), 4.5f, couleur_point);
     texte_g(texte, x + 71, y + 44, 19, 0, C_TEXTE_DOUX);
     y += 62 + ecart;
 
@@ -879,7 +1007,7 @@ static void dessiner_panneau(const t_simulation *sim)
     texte_c("Au sol", colonnes[2], y + 42, 16, 0, C_TEXTE_DOUX);
     for (t = 0; t < NB_TYPES_DECHETS; t++) {
         float ly = y + 64 + t * 22;
-        icone_dechet((Vector2) {x + 24, ly}, (t_type_dechet) t, 0.8f);
+        icone_dechet(point(x + 24, ly), (t_type_dechet) t, 0.8f);
         texte_g(NOM_TYPE[t], x + 40, ly, 21, 0, C_TEXTE);
         snprintf(texte, sizeof(texte), "%d", sim->stats.nb_detectes[t]);
         texte_c(texte, colonnes[0], ly, 21, 1, C_TEXTE);
@@ -895,22 +1023,30 @@ static void dessiner_panneau(const t_simulation *sim)
     /* --- Pollution --- */
     {
         int p = pollution_pourcent(sim), n = nb_dechets_qui_polluent(sim);
-        Color cp = p < 30 ? C_BAT_OK : p < 60 ? C_BAT_MOYEN : C_BAT_FAIBLE;
+        Color cp = C_BAT_FAIBLE;   /* rouge si 60 % ou plus */
+        if (p < 30) {
+            cp = C_BAT_OK;          /* vert */
+        } else if (p < 60) {
+            cp = C_BAT_MOYEN;       /* orange */
+        }
         carte(x, y, w, 76);
         texte_g("Pollution", x + 14, y + 20, 26, 1, C_TEXTE);
         snprintf(texte, sizeof(texte), "%d %%", p);
         texte_d(texte, x + w - 14, y + 21, 24, 1, cp);
-        rect_arrondi(x + 14, y + 38, w - 28, 11, 5.5f, (Color) {226, 232, 224, 255});
+        rect_arrondi(x + 14, y + 38, w - 28, 11, 5.5f, rgb(226, 232, 224));
         if (p > 0) {
             float plein = (w - 28) * p / 100.0f;
-            rect_arrondi(x + 14, y + 38, plein < 11 ? 11 : plein, 11, 5.5f, cp);
+            if (plein < 11) {
+                plein = 11;
+            }
+            rect_arrondi(x + 14, y + 38, plein, 11, 5.5f, cp);
         }
         if (n == 0) {
-            snprintf(texte, sizeof(texte), "%s", p == 0 ? "Réserve propre" : "La nature se remet peu à peu");
+            snprintf(texte, sizeof(texte), "%s", texte_si(p == 0, "Réserve propre", "La nature se remet peu à peu"));
         } else {
-            snprintf(texte, sizeof(texte), "%d déchet%s au sol depuis trop longtemps", n, n > 1 ? "s" : "");
+            snprintf(texte, sizeof(texte), "%d déchet%s au sol depuis trop longtemps", n, texte_si(n > 1, "s", ""));
         }
-        texte_g(texte, x + 14, y + 62, 17, 0, n ? cp : C_TEXTE_DOUX);
+        texte_g(texte, x + 14, y + 62, 17, 0, couleur_si(n > 0, cp, C_TEXTE_DOUX));
     }
     y += 76 + ecart;
 
@@ -923,8 +1059,8 @@ static void dessiner_panneau(const t_simulation *sim)
     touche(x + 178, y + 48, "Tab", x + 246, "autre engin");
     touche(x + 178, y + 74, "Échap", x + 246, "terminer");
     touche(x + 178, y + 100, "V", x + 246, "autre vue");
-    touche(x + 14, y + 126, "A", x + 80, sim->mode_auto ? "auto : oui" : "auto : non");
-    touche(x + 178, y + 126, "M", x + 246, son_actif() ? "son : oui" : "son : non");
+    touche(x + 14, y + 126, "A", x + 80, texte_si(sim->mode_auto, "auto : oui", "auto : non"));
+    touche(x + 178, y + 126, "M", x + 246, texte_si(son_actif(), "son : oui", "son : non"));
     y += 140 + ecart;
 
     /* --- Message du moteur, sous les commandes (case compacte) --- */
@@ -933,7 +1069,7 @@ static void dessiner_panneau(const t_simulation *sim)
         h = hauteur_virtuelle - 10 - y;
     }
     carte(x, y, w, h);
-    DrawCircleV((Vector2) {x + 26, y + h / 2}, 11, C_VERT_MOYEN);
+    DrawCircleV(point(x + 26, y + h / 2), 11, C_VERT_MOYEN);
     texte_c("i", x + 26, y + h / 2, 18, 1, WHITE);
     texte_sur_deux_lignes(sim->message, x + 46, y + h / 2 - 12, 24, w - 58, 21, C_TEXTE);
 }
@@ -983,144 +1119,158 @@ void basculer_vue(void)
     vue_classique = !vue_classique;
 }
 
-/* Hasard fixe entre 0 et 1 pour une case et un "sel" */
-static float hasard01(int lig, int col, unsigned int sel)
+/* Nombre au hasard entre 0 et 1, toujours le même pour une case et un "sel" */
+static float hasard01(int lig, int col, int sel)
 {
-    return (float) (hasard_case(lig, col, sel) % 10000u) / 10000.0f;
+    return (float) (hasard_case(lig, col, sel) % 10000) / 10000.0f;
 }
 
-static int case_de_type(const t_simulation *sim, int lig, int col, t_case type)
+/* --- Image du sol ---
+ * Le sol est dessiné une seule fois, pixel par pixel, dans une image (texture).
+ * Pour que les lacs, forêts et rochers aient des bords arrondis au lieu de carrés :
+ *   1) pour chaque case, on calcule la "part" d'un terrain autour d'elle : la moitié vient de la
+ *      case elle-même, l'autre moitié de la moyenne de ses 8 voisines (valeur entre 0 et 1) ;
+ *   2) pour chaque pixel, on mélange les parts des 4 cases les plus proches, selon la distance
+ *      (plus une case est proche, plus elle compte) ;
+ *   3) au-dessus d'un seuil, le pixel prend la couleur du terrain.
+ */
+
+static float part_foret[NB_LIGNES][NB_COLONNES];
+static float part_roche[NB_LIGNES][NB_COLONNES];
+static float part_eau[NB_LIGNES][NB_COLONNES];
+static float nuance_herbe[NB_LIGNES][NB_COLONNES];   /* herbe plus claire ou plus foncée, au hasard */
+
+/* 1) part du terrain "type" autour de chaque case, avec un peu de hasard pour des bords irréguliers */
+static void calculer_parts(const t_simulation *sim, t_case type, float part[NB_LIGNES][NB_COLONNES])
 {
-    return est_dans_grille(lig, col) && sim->grille[lig][col] == type;
-}
+    int l, c, dl, dc, voisines, du_type;
 
-/* --- Image du sol --- */
-
-/* Bruit doux (valeur interpolée sur une grille de pas "pas") : pour nuancer l'herbe et déformer les bords */
-static float bruit(float x, float y, float pas, unsigned int sel)
-{
-    int gx = (int) floorf(x / pas), gy = (int) floorf(y / pas);
-    float fx = x / pas - gx, fy = y / pas - gy;
-    float a = hasard01(gy, gx, sel), b = hasard01(gy, gx + 1, sel);
-    float c = hasard01(gy + 1, gx, sel), d = hasard01(gy + 1, gx + 1, sel);
-
-    fx = fx * fx * (3 - 2 * fx);
-    fy = fy * fy * (3 - 2 * fy);
-    return (a + (b - a) * fx) + ((c + (d - c) * fx) - (a + (b - a) * fx)) * fy;   /* 0..1 */
-}
-
-/* "Densité" d'un type de terrain en (x, y) : somme de petites cloches centrées sur les cases de ce type.
- * Vaut ~1 au milieu d'une grande zone, ~0 loin de toute case ; le seuil 0,5 donne un bord arrondi. */
-#define PAS_CHAMP 4   /* le champ est calculé tous les 4 unités puis interpolé */
-static float *champ_calcule(const t_simulation *sim, t_case type)
-{
-    int w = NB_COLONNES * TAILLE_CASE / PAS_CHAMP + 1, h = NB_LIGNES * TAILLE_CASE / PAS_CHAMP + 1;
-    float *f = (float *) malloc(sizeof(float) * (size_t) (w * h));
-    float sigma = 0.42f * TC, deux_s2 = 2.0f * sigma * sigma;
-    float norme = 6.2831853f * sigma * sigma / (TC * TC);
-    int i, j, l, c;
-
-    if (f == NULL) {
-        return NULL;
-    }
-    for (j = 0; j < h; j++) {
-        for (i = 0; i < w; i++) {
-            float x = (float) (i * PAS_CHAMP), y = (float) (j * PAS_CHAMP), s = 0.0f;
-            int l0 = (int) (y / TC) - 2, c0 = (int) (x / TC) - 2;
-            for (l = l0; l <= l0 + 4; l++) {
-                for (c = c0; c <= c0 + 4; c++) {
-                    if (case_de_type(sim, l, c, type)) {
-                        float dx = x - (c + 0.5f) * TC, dy = y - (l + 0.5f) * TC;
-                        s += expf(-(dx * dx + dy * dy) / deux_s2);
+    for (l = 0; l < NB_LIGNES; l++) {
+        for (c = 0; c < NB_COLONNES; c++) {
+            voisines = 0;
+            du_type = 0;
+            for (dl = -1; dl <= 1; dl++) {
+                for (dc = -1; dc <= 1; dc++) {
+                    if ((dl != 0 || dc != 0) && est_dans_grille(l + dl, c + dc)) {
+                        voisines++;
+                        if (sim->grille[l + dl][c + dc] == type) {
+                            du_type++;
+                        }
                     }
                 }
             }
-            /* un peu de bruit pour des bords irréguliers */
-            f[j * w + i] = s / norme + (bruit(x, y, 22.0f, 900 + type) - 0.5f) * 0.18f;
+            part[l][c] = 0.5f * (float) du_type / (float) voisines;
+            if (sim->grille[l][c] == type) {
+                part[l][c] = part[l][c] + 0.5f;
+            }
+            part[l][c] = part[l][c] + (hasard01(l, c, 900 + type) - 0.5f) * 0.15f;
         }
     }
-    return f;
 }
 
-static float champ_lu(const float *f, float x, float y)
+/* Lit une case du tableau, en restant dans la grille (près des bords, on prend la case du bord) */
+static float lire_part(float part[NB_LIGNES][NB_COLONNES], int l, int c)
 {
-    int w = NB_COLONNES * TAILLE_CASE / PAS_CHAMP + 1, h = NB_LIGNES * TAILLE_CASE / PAS_CHAMP + 1;
-    float gx = x / PAS_CHAMP, gy = y / PAS_CHAMP;
-    int i = (int) gx, j = (int) gy;
-    float fx = gx - i, fy = gy - j;
-
-    if (f == NULL) return 0.0f;
-    if (i >= w - 1) { i = w - 2; fx = 1.0f; }
-    if (j >= h - 1) { j = h - 2; fy = 1.0f; }
-    return (f[j * w + i] * (1 - fx) + f[j * w + i + 1] * fx) * (1 - fy)
-         + (f[(j + 1) * w + i] * (1 - fx) + f[(j + 1) * w + i + 1] * fx) * fy;
+    if (l < 0) l = 0;
+    if (l >= NB_LIGNES) l = NB_LIGNES - 1;
+    if (c < 0) c = 0;
+    if (c >= NB_COLONNES) c = NB_COLONNES - 1;
+    return part[l][c];
 }
 
-/* Passage doux de 0 à 1 autour du seuil (bord net mais sans escalier) */
-static float transition(float v, float seuil)
+/* 2) valeur au point (x, y) : mélange des 4 cases les plus proches */
+static float part_au_point(float part[NB_LIGNES][NB_COLONNES], float x, float y)
 {
-    float t = (v - (seuil - 0.03f)) / 0.06f;
-    if (t <= 0.0f) return 0.0f;
-    if (t >= 1.0f) return 1.0f;
-    return t * t * (3 - 2 * t);
+    float gx = x / TC - 0.5f, gy = y / TC - 0.5f;   /* position en "cases", depuis le centre de la case (0, 0) */
+    int c0 = (int) floorf(gx), l0 = (int) floorf(gy);
+    float fx = gx - c0, fy = gy - l0;                /* de 0 à 1 : où on est entre deux centres de cases */
+    float haut = lire_part(part, l0, c0) * (1 - fx) + lire_part(part, l0, c0 + 1) * fx;
+    float bas = lire_part(part, l0 + 1, c0) * (1 - fx) + lire_part(part, l0 + 1, c0 + 1) * fx;
+
+    return haut * (1 - fy) + bas * fy;
 }
 
+/* 3) de 0 à 1 autour du seuil : 0 en dessous, 1 au-dessus, et un passage court (bord sans escalier) */
+static float au_dessus(float valeur, float seuil)
+{
+    float t = (valeur - (seuil - 0.03f)) / 0.06f;
+
+    if (t < 0.0f) {
+        return 0.0f;
+    }
+    if (t > 1.0f) {
+        return 1.0f;
+    }
+    return t;
+}
+
+/* Rapproche la couleur (r, g, b) de la couleur c, d'une part k (0 = rien, 1 = complètement) */
 static void melanger(float *r, float *g, float *b, Color c, float k)
 {
-    *r += (c.r - *r) * k;
-    *g += (c.g - *g) * k;
-    *b += (c.b - *b) * k;
+    *r = *r + (c.r - *r) * k;
+    *g = *g + (c.g - *g) * k;
+    *b = *b + (c.b - *b) * k;
 }
 
 static void preparer_sol(const t_simulation *sim)
 {
-    int w = NB_COLONNES * TAILLE_CASE * ECH_TERRAIN, h = NB_LIGNES * TAILLE_CASE * ECH_TERRAIN, px, py;
-    float *f_foret = champ_calcule(sim, FORET), *f_roche = champ_calcule(sim, FALAISE), *f_eau = champ_calcule(sim, EAU);
-    Color *pixels = (Color *) malloc(sizeof(Color) * (size_t) (w * h));
+    int largeur = NB_COLONNES * TAILLE_CASE * ECH_TERRAIN, hauteur = NB_LIGNES * TAILLE_CASE * ECH_TERRAIN;
+    int px, py, l, c;
+    Color *pixels = (Color *) malloc(sizeof(Color) * largeur * hauteur);
     Image img;
 
     if (pixels == NULL) {
-        free(f_foret); free(f_roche); free(f_eau);
-        return;
+        return;   /* pas assez de mémoire : on dessinera sans le sol */
     }
-    for (py = 0; py < h; py++) {
-        for (px = 0; px < w; px++) {
-            float x = (px + 0.5f) / ECH_TERRAIN, y = (py + 0.5f) / ECH_TERRAIN;
-            float n = bruit(x, y, 90.0f, 1) * 0.6f + bruit(x, y, 26.0f, 2) * 0.4f;   /* nuances de l'herbe */
-            float r = 148, g = 200, b = 98, v;
-
-            melanger(&r, &g, &b, n > 0.5f ? (Color) {172, 214, 112, 255} : (Color) {118, 172, 76, 255},
-                     fabsf(n - 0.5f) * 0.9f);
-            v = champ_lu(f_foret, x, y);
-            melanger(&r, &g, &b, (Color) {74, 135, 64, 255}, transition(v, 0.33f));
-            melanger(&r, &g, &b, (Color) {62, 120, 56, 255}, transition(v, 0.58f));
-            v = champ_lu(f_roche, x, y);
-            melanger(&r, &g, &b, (Color) {168, 158, 139, 255}, transition(v, 0.33f));
-            melanger(&r, &g, &b, (Color) {147, 138, 121, 255}, transition(v, 0.58f));
-            v = champ_lu(f_eau, x, y);
-            melanger(&r, &g, &b, (Color) {217, 207, 154, 255}, transition(v, 0.30f));   /* rive de sable */
-            melanger(&r, &g, &b, (Color) {74, 152, 218, 255}, transition(v, 0.42f));    /* eau */
-            melanger(&r, &g, &b, (Color) {59, 133, 200, 255}, transition(v, 0.75f));    /* eau profonde */
-            pixels[py * w + px] = (Color) {(unsigned char) r, (unsigned char) g, (unsigned char) b, 255};
+    calculer_parts(sim, FORET, part_foret);
+    calculer_parts(sim, FALAISE, part_roche);
+    calculer_parts(sim, EAU, part_eau);
+    for (l = 0; l < NB_LIGNES; l++) {
+        for (c = 0; c < NB_COLONNES; c++) {
+            nuance_herbe[l][c] = hasard01(l, c, 1);
         }
     }
-    free(f_foret); free(f_roche); free(f_eau);
+
+    for (py = 0; py < hauteur; py++) {
+        for (px = 0; px < largeur; px++) {
+            float x = (px + 0.5f) / ECH_TERRAIN, y = (py + 0.5f) / ECH_TERRAIN;   /* position dans le monde */
+            float r = 148, g = 200, b = 98;                                        /* vert de l'herbe */
+            float nuance = part_au_point(nuance_herbe, x, y), v;
+
+            if (nuance > 0.5f) {
+                melanger(&r, &g, &b, rgb(172, 214, 112), (nuance - 0.5f) * 0.9f);   /* herbe plus claire */
+            } else {
+                melanger(&r, &g, &b, rgb(118, 172, 76), (0.5f - nuance) * 0.9f);    /* herbe plus foncée */
+            }
+            v = part_au_point(part_foret, x, y);
+            melanger(&r, &g, &b, rgb(74, 135, 64), au_dessus(v, 0.40f));      /* sous-bois */
+            melanger(&r, &g, &b, rgb(62, 120, 56), au_dessus(v, 0.65f));
+            v = part_au_point(part_roche, x, y);
+            melanger(&r, &g, &b, rgb(168, 158, 139), au_dessus(v, 0.40f));    /* sol rocheux */
+            melanger(&r, &g, &b, rgb(147, 138, 121), au_dessus(v, 0.65f));
+            v = part_au_point(part_eau, x, y);
+            melanger(&r, &g, &b, rgb(217, 207, 154), au_dessus(v, 0.36f));    /* rive de sable */
+            melanger(&r, &g, &b, rgb(74, 152, 218), au_dessus(v, 0.45f));     /* eau */
+            melanger(&r, &g, &b, rgb(59, 133, 200), au_dessus(v, 0.80f));     /* eau profonde */
+            pixels[py * largeur + px] = rgb((int) r, (int) g, (int) b);
+        }
+    }
 
     img.data = pixels;
-    img.width = w;
-    img.height = h;
+    img.width = largeur;
+    img.height = hauteur;
     img.mipmaps = 1;
     img.format = PIXELFORMAT_UNCOMPRESSED_R8G8B8A8;
     tex_sol = LoadTextureFromImage(img);
     SetTextureFilter(tex_sol, TEXTURE_FILTER_BILINEAR);
-    UnloadImage(img);   /* libère "pixels" */
+    UnloadImage(img);   /* libère aussi "pixels" */
 }
 
 /* Mini-carte : une petite image, un carré par case */
 static void preparer_minicarte(const t_simulation *sim)
 {
     int w = NB_COLONNES * MINI_CASE, h = NB_LIGNES * MINI_CASE, x, y;
-    Color *pixels = (Color *) malloc(sizeof(Color) * (size_t) (w * h));
+    Color *pixels = (Color *) malloc(sizeof(Color) * w * h);
     Image img;
 
     if (pixels == NULL) {
@@ -1131,8 +1281,8 @@ static void preparer_minicarte(const t_simulation *sim)
             t_case t = sim->grille[y / MINI_CASE][x / MINI_CASE];
             Color c = C_HERBE;
             switch (t) {
-                case FORET:   c = (Color) {47, 106, 54, 255}; break;
-                case FALAISE: c = (Color) {154, 145, 132, 255}; break;
+                case FORET:   c = rgb(47, 106, 54); break;
+                case FALAISE: c = rgb(154, 145, 132); break;
                 case EAU:     c = C_EAU; break;
                 case STATION: c = C_STATION; break;
                 case MAISON:  c = C_TOIT; break;
@@ -1151,30 +1301,53 @@ static void preparer_minicarte(const t_simulation *sim)
     UnloadImage(img);
 }
 
+/* Ajoute un élément de décor (s'il reste de la place dans le tableau) */
+static void ajouter_decor(t_type_decor type, float x, float y, float a, float b, float c)
+{
+    if (nb_decor < MAX_DECOR) {
+        decor[nb_decor].type = type;
+        decor[nb_decor].x = x;
+        decor[nb_decor].y = y;
+        decor[nb_decor].a = a;
+        decor[nb_decor].b = b;
+        decor[nb_decor].c = c;
+        nb_decor++;
+    }
+}
+
 /* Arbres et sommets, placés au hasard (mais toujours au même endroit) dans leurs cases */
 static void preparer_decor(const t_simulation *sim)
 {
-    int l, c, k, n;
+    int l, c, k, nb_arbres;
+    float x, y, taille, teinte, largeur, hauteur;
 
     nb_decor = 0;
     for (l = 0; l < NB_LIGNES; l++) {
         for (c = 0; c < NB_COLONNES; c++) {
             if (sim->grille[l][c] == FORET) {
-                n = 3 + (int) (hasard_case(l, c, 60) % 2u);
-                for (k = 0; k < n && nb_decor < MAX_DECOR; k++) {
-                    decor[nb_decor++] = (t_decor) {D_ARBRE, (c + 0.15f + hasard01(l, c, 61 + k) * 0.7f) * TC,
-                                                   (l + 0.25f + hasard01(l, c, 71 + k) * 0.7f) * TC,
-                                                   0.7f + hasard01(l, c, 81 + k) * 0.45f, hasard01(l, c, 91 + k), 0.0f};
+                nb_arbres = 3 + hasard_case(l, c, 60) % 2;   /* 3 ou 4 arbres par case */
+                for (k = 0; k < nb_arbres; k++) {
+                    x = (c + 0.15f + hasard01(l, c, 61 + k) * 0.7f) * TC;
+                    y = (l + 0.25f + hasard01(l, c, 71 + k) * 0.7f) * TC;
+                    taille = 0.7f + hasard01(l, c, 81 + k) * 0.45f;
+                    teinte = hasard01(l, c, 91 + k);
+                    ajouter_decor(D_ARBRE, x, y, taille, teinte, 0.0f);
                 }
-            } else if (sim->grille[l][c] == FALAISE && nb_decor < MAX_DECOR - 1) {
-                decor[nb_decor++] = (t_decor) {D_MONTAGNE, (c + 0.35f + hasard01(l, c, 101) * 0.3f) * TC,
-                                               (l + 0.75f + hasard01(l, c, 111) * 0.2f) * TC,
-                                               TC * (1.25f + hasard01(l, c, 121) * 0.45f),
-                                               TC * (0.75f + hasard01(l, c, 131) * 0.45f), hasard01(l, c, 141)};
-                if (hasard_case(l, c, 150) % 2u) {   /* petite colline au pied */
-                    decor[nb_decor++] = (t_decor) {D_MONTAGNE, (c + 0.1f + hasard01(l, c, 151) * 0.8f) * TC, (l + 0.95f) * TC,
-                                                   TC * (0.7f + hasard01(l, c, 152) * 0.3f),
-                                                   TC * (0.3f + hasard01(l, c, 153) * 0.2f), hasard01(l, c, 154)};
+            }
+            if (sim->grille[l][c] == FALAISE) {
+                /* un grand sommet par case... */
+                x = (c + 0.35f + hasard01(l, c, 101) * 0.3f) * TC;
+                y = (l + 0.75f + hasard01(l, c, 111) * 0.2f) * TC;
+                largeur = TC * (1.25f + hasard01(l, c, 121) * 0.45f);
+                hauteur = TC * (0.75f + hasard01(l, c, 131) * 0.45f);
+                ajouter_decor(D_MONTAGNE, x, y, largeur, hauteur, hasard01(l, c, 141));
+                /* ...et parfois une petite colline au pied */
+                if (hasard_case(l, c, 150) % 2 == 1) {
+                    x = (c + 0.1f + hasard01(l, c, 151) * 0.8f) * TC;
+                    y = (l + 0.95f) * TC;
+                    largeur = TC * (0.7f + hasard01(l, c, 152) * 0.3f);
+                    hauteur = TC * (0.3f + hasard01(l, c, 153) * 0.2f);
+                    ajouter_decor(D_MONTAGNE, x, y, largeur, hauteur, hasard01(l, c, 154));
                 }
             }
         }
@@ -1205,20 +1378,28 @@ static void liberer_monde(void)
 
 static void ombre_douce(float cx, float cy, float rx, float ry)
 {
-    DrawEllipse((int) cx, (int) cy, rx, ry, Fade((Color) {10, 30, 15, 255}, 0.28f));
+    DrawEllipse((int) cx, (int) cy, rx, ry, Fade(rgb(10, 30, 15), 0.28f));
 }
 
 static void arbre_monde(float x, float y, float k, float teinte)
 {
-    Color fonce = teinte < 0.33f ? (Color) {27, 84, 48, 255} : teinte < 0.66f ? (Color) {32, 92, 44, 255} : (Color) {36, 95, 42, 255};
-    Color moyen = teinte < 0.33f ? (Color) {46, 116, 64, 255} : teinte < 0.66f ? (Color) {53, 125, 59, 255} : (Color) {60, 130, 54, 255};
+    /* 3 teintes de vert possibles, pour que la forêt ne soit pas uniforme */
+    Color fonce = rgb(36, 95, 42), moyen = rgb(60, 130, 54);
+
+    if (teinte < 0.33f) {
+        fonce = rgb(27, 84, 48);
+        moyen = rgb(46, 116, 64);
+    } else if (teinte < 0.66f) {
+        fonce = rgb(32, 92, 44);
+        moyen = rgb(53, 125, 59);
+    }
 
     ombre_douce(x + 6 * k, y + 1.5f * k, 9 * k, 3.5f * k);
-    DrawRectangleRec((Rectangle) {x - 1.5f * k, y - 7 * k, 3 * k, 8 * k}, (Color) {110, 78, 50, 255});
-    DrawCircleV((Vector2) {x, y - 13 * k}, 8.5f * k, fonce);
-    DrawCircleV((Vector2) {x + 3.5f * k, y - 11 * k}, 5.5f * k, fonce);
-    DrawCircleV((Vector2) {x - 1.5f * k, y - 14.5f * k}, 6.8f * k, moyen);
-    DrawCircleV((Vector2) {x - 3.5f * k, y - 17 * k}, 2.8f * k, (Color) {104, 173, 88, 255});
+    DrawRectangleRec(rect(x - 1.5f * k, y - 7 * k, 3 * k, 8 * k), rgb(110, 78, 50));
+    DrawCircleV(point(x, y - 13 * k), 8.5f * k, fonce);
+    DrawCircleV(point(x + 3.5f * k, y - 11 * k), 5.5f * k, fonce);
+    DrawCircleV(point(x - 1.5f * k, y - 14.5f * k), 6.8f * k, moyen);
+    DrawCircleV(point(x - 3.5f * k, y - 17 * k), 2.8f * k, rgb(104, 173, 88));
 }
 
 /* Montagne : face éclairée à gauche, face à l'ombre à droite, arête, neige au sommet */
@@ -1228,26 +1409,26 @@ static void montagne_monde(const t_decor *m)
     float sx = x + (m->c - 0.5f) * w * 0.25f, sy = y - h, n = 0.3f;
     Vector2 s = {sx, sy}, g = {x - w / 2, y}, mil = {x + w * 0.05f, y}, d = {x + w / 2, y};
 
-    triangle(g, (Vector2) {sx + h * 0.45f, sy + h * 0.75f}, (Vector2) {x + w / 2 + h * 0.5f, y + 4},
-             Fade((Color) {10, 30, 15, 255}, 0.22f));                                  /* ombre portée */
-    triangle(s, g, mil, (Color) {185, 175, 161, 255});                                  /* face éclairée */
-    triangle(s, mil, d, (Color) {133, 122, 109, 255});                                  /* face à l'ombre */
-    ligne(sx, sy, mil.x, mil.y, 0.8f, Fade((Color) {60, 52, 45, 255}, 0.35f));          /* arête */
+    triangle(g, point(sx + h * 0.45f, sy + h * 0.75f), point(x + w / 2 + h * 0.5f, y + 4),
+             Fade(rgb(10, 30, 15), 0.22f));                                  /* ombre portée */
+    triangle(s, g, mil, rgb(185, 175, 161));                                  /* face éclairée */
+    triangle(s, mil, d, rgb(133, 122, 109));                                  /* face à l'ombre */
+    ligne(sx, sy, mil.x, mil.y, 0.8f, Fade(rgb(60, 52, 45), 0.35f));          /* arête */
     if (h >= TC * 0.6f) {   /* neige, avec un bord en dents de scie */
         Vector2 g1 = {sx + (g.x - sx) * n, sy + h * n}, d1 = {sx + (d.x - sx) * n, sy + h * n};
-        triangle(s, g1, (Vector2) {sx - w * 0.03f, sy + h * n * 0.8f}, (Color) {242, 240, 234, 255});
-        triangle(s, (Vector2) {sx - w * 0.03f, sy + h * n * 0.8f}, (Vector2) {sx + w * 0.05f, sy + h * n * 1.05f},
-                 (Color) {242, 240, 234, 255});
-        triangle(s, (Vector2) {sx + w * 0.05f, sy + h * n * 1.05f}, d1, (Color) {214, 216, 224, 255});
-        triangle(g1, (Vector2) {g1.x + w * 0.06f, g1.y - h * 0.04f}, (Vector2) {sx - w * 0.03f, sy + h * n * 0.8f},
-                 (Color) {242, 240, 234, 255});
+        triangle(s, g1, point(sx - w * 0.03f, sy + h * n * 0.8f), rgb(242, 240, 234));
+        triangle(s, point(sx - w * 0.03f, sy + h * n * 0.8f), point(sx + w * 0.05f, sy + h * n * 1.05f),
+                 rgb(242, 240, 234));
+        triangle(s, point(sx + w * 0.05f, sy + h * n * 1.05f), d1, rgb(214, 216, 224));
+        triangle(g1, point(g1.x + w * 0.06f, g1.y - h * 0.04f), point(sx - w * 0.03f, sy + h * n * 0.8f),
+                 rgb(242, 240, 234));
     }
 }
 
 /* Boîte vue de 3/4 : dessus (profondeur d) et face avant (hauteur h) ; (x, y) = coin avant gauche du sol */
 static void boite(float x, float y, float w, float d, float h, Color dessus, float rayon)
 {
-    rect_arrondi(x + w * 0.12f, y - d * 0.2f, w, d * 0.75f, rayon, Fade((Color) {10, 30, 15, 255}, 0.25f));
+    rect_arrondi(x + w * 0.12f, y - d * 0.2f, w, d * 0.75f, rayon, Fade(rgb(10, 30, 15), 0.25f));
     rect_arrondi(x, y - h - d * 0.5f, w, h + d * 0.5f, rayon, plus_sombre(dessus, 0.72f));
     rect_arrondi(x, y - h - d, w, d, rayon, dessus);
 }
@@ -1261,8 +1442,8 @@ static void batiment_monde(t_case terrain, int lig, int col)
         DrawEllipse((int) cx, (int) (y + TC / 2), 19, 15, Fade(C_STATION, lueur));
         boite(x + 3.5f, y + 27, 25, 21, 3, C_STATION, 5);
         rect_arrondi(x + 6, y + 6, 20, 15, 3.5f, C_SOCLE);
-        triangle((Vector2) {cx + 2, y + 7}, (Vector2) {cx - 4, y + 14.5f}, (Vector2) {cx, y + 14.5f}, C_STATION);
-        triangle((Vector2) {cx, y + 12.5f}, (Vector2) {cx - 2, y + 20}, (Vector2) {cx + 4, y + 12.5f}, C_STATION);
+        triangle(point(cx + 2, y + 7), point(cx - 4, y + 14.5f), point(cx, y + 14.5f), C_STATION);
+        triangle(point(cx, y + 12.5f), point(cx - 2, y + 20), point(cx + 4, y + 12.5f), C_STATION);
     } else if (est_centre(terrain)) {
         t_type_dechet t = type_du_centre(terrain);
         boite(x + 2.5f, y + 29, 27, 16, 14, C_TYPE[t], 3);
@@ -1270,12 +1451,12 @@ static void batiment_monde(t_case terrain, int lig, int col)
         texte_c(LETTRE_CENTRE[t], cx, y + 7, 14, 1, WHITE);
     } else if (terrain == MAISON) {
         boite(x + 5, y + 28, 22, 11, 12, C_MUR, 1.5f);
-        triangle((Vector2) {x + 2, y + 8}, (Vector2) {cx, y - 4}, (Vector2) {x + 30, y + 8}, C_TOIT);
-        DrawRectangleRec((Rectangle) {x + 2, y + 8, 28, 4}, C_TOIT);
-        DrawRectangleRec((Rectangle) {x + 2, y + 10, 28, 2}, plus_sombre(C_TOIT, 0.8f));
-        DrawRectangleRec((Rectangle) {cx - 2.5f, y + 21, 5, 7}, C_BOIS);
-        DrawRectangleRec((Rectangle) {x + 8, y + 19, 3.5f, 3.5f}, C_VITRE);
-        DrawRectangleRec((Rectangle) {x + 20.5f, y + 19, 3.5f, 3.5f}, C_VITRE);
+        triangle(point(x + 2, y + 8), point(cx, y - 4), point(x + 30, y + 8), C_TOIT);
+        DrawRectangleRec(rect(x + 2, y + 8, 28, 4), C_TOIT);
+        DrawRectangleRec(rect(x + 2, y + 10, 28, 2), plus_sombre(C_TOIT, 0.8f));
+        DrawRectangleRec(rect(cx - 2.5f, y + 21, 5, 7), C_BOIS);
+        DrawRectangleRec(rect(x + 8, y + 19, 3.5f, 3.5f), C_VITRE);
+        DrawRectangleRec(rect(x + 20.5f, y + 19, 3.5f, 3.5f), C_VITRE);
     }
 }
 
@@ -1293,14 +1474,14 @@ static void herbes_monde(const t_simulation *sim, Rectangle vue)
             continue;
         }
         if (n % 9 == 0) {        /* fleur */
-            DrawCircleV((Vector2) {x, y}, 1.5f, (n / 9) % 2 ? C_FLEUR : C_FLEUR2);
+            DrawCircleV(point(x, y), 1.5f, couleur_si((n / 9) % 2 == 1, C_FLEUR, C_FLEUR2));
         } else if (n % 23 == 0) { /* buisson */
             ombre_douce(x + 2.5f, y + 2, 4.5f, 2);
-            DrawCircleV((Vector2) {x, y - 1.5f}, 3.5f, (Color) {79, 148, 64, 255});
-            DrawCircleV((Vector2) {x + 3, y - 0.5f}, 3, (Color) {79, 148, 64, 255});
-            DrawCircleV((Vector2) {x - 1, y - 3}, 1.5f, (Color) {108, 179, 84, 255});
+            DrawCircleV(point(x, y - 1.5f), 3.5f, rgb(79, 148, 64));
+            DrawCircleV(point(x + 3, y - 0.5f), 3, rgb(79, 148, 64));
+            DrawCircleV(point(x - 1, y - 3), 1.5f, rgb(108, 179, 84));
         } else {                  /* touffe */
-            Color c2 = Fade((Color) {90, 145, 55, 255}, 0.8f);
+            Color c2 = Fade(rgb(90, 145, 55), 0.8f);
             ligne(x, y, x - 1.5f * k, y - 4 * k, 1.0f, c2);
             ligne(x + 2 * k, y, x + 2 * k, y - 5 * k, 1.0f, c2);
             ligne(x + 4 * k, y, x + 5.5f * k, y - 3.5f * k, 1.0f, c2);
@@ -1322,9 +1503,9 @@ static void vagues_monde(const t_simulation *sim, int l0, int l1, int c0, int c1
             }
             o = 3.0f * sinf(t * 1.2f + c * 0.9f + l * 0.6f);
             x = c * TC + 9 + (float) (h % 13) + o;
-            y = l * TC + 10 + (float) ((h >> 6) % 13);
-            ligne(x - 5, y + 1.5f, x, y - 1, 1.3f, Fade((Color) {200, 232, 255, 255}, 0.55f + 0.25f * sinf(t * 2 + h)));
-            ligne(x, y - 1, x + 5, y + 1.5f, 1.3f, Fade((Color) {200, 232, 255, 255}, 0.55f + 0.25f * sinf(t * 2 + h)));
+            y = l * TC + 10 + (float) ((h / 64) % 13);
+            ligne(x - 5, y + 1.5f, x, y - 1, 1.3f, Fade(rgb(200, 232, 255), 0.55f + 0.25f * sinf(t * 2 + h)));
+            ligne(x, y - 1, x + 5, y + 1.5f, 1.3f, Fade(rgb(200, 232, 255), 0.55f + 0.25f * sinf(t * 2 + h)));
         }
     }
 }
@@ -1335,7 +1516,7 @@ static void voile_pollution(const t_simulation *sim, Rectangle zone)
     float p = (float) sim->pollution / POLLUTION_MAX;
 
     if (p > 0.0f) {
-        DrawRectangleRec(zone, Fade((Color) {118, 96, 58, 255}, 0.45f * p));
+        DrawRectangleRec(zone, Fade(rgb(118, 96, 58), 0.45f * p));
     }
 }
 
@@ -1347,7 +1528,7 @@ static void tache_pollution(const t_dechet *w, Vector2 p, float k)
     if (vieux > 0.0f) {
         if (vieux > 2.0f) vieux = 2.0f;
         DrawEllipse((int) p.x, (int) (p.y + 4 * k), (9.0f + 5.0f * vieux) * k, (5.0f + 2.5f * vieux) * k,
-                    Fade((Color) {96, 70, 40, 255}, 0.30f + 0.15f * vieux));
+                    Fade(rgb(96, 70, 40), 0.30f + 0.15f * vieux));
     }
 }
 
@@ -1363,7 +1544,7 @@ static t_suivi suivis[NB_SUIVIS];
 
 static Vector2 centre_monde(t_position p)
 {
-    return (Vector2) {(p.col + 0.5f) * TC, (p.lig + 0.5f) * TC};
+    return point((p.col + 0.5f) * TC, (p.lig + 0.5f) * TC);
 }
 
 static t_suivi *suivre(int qui, t_position case_reelle)
@@ -1387,15 +1568,20 @@ static t_suivi *suivre(int qui, t_position case_reelle)
         float voulu = atan2f(dy, dx), diff = voulu - s->cap;
         while (diff > PI) diff -= 2 * PI;
         while (diff < -PI) diff += 2 * PI;
-        s->cap += diff * (k * 1.5f > 1.0f ? 1.0f : k * 1.5f);
-        if (fabsf(dx) > 0.05f) s->sens = dx < 0 ? 1.0f : -1.0f;
+        s->cap = s->cap + diff * nombre_si(k * 1.5f > 1.0f, 1.0f, k * 1.5f);
+        if (dx < -0.05f) {
+            s->sens = 1.0f;    /* il va vers la gauche */
+        } else if (dx > 0.05f) {
+            s->sens = -1.0f;   /* il va vers la droite */
+        }
     }
     return s;
 }
 
 static void drone_monde(Vector2 sol, Color couleur, float cap, int vole)
 {
-    float z = vole ? 17.0f + 2.0f * sinf(temps() * 4.0f) : 4.0f, t = temps();
+    float t = temps();
+    float z = nombre_si(vole, 17.0f + 2.0f * sinf(t * 4.0f), 4.0f);   /* hauteur de vol (il flotte un peu) */
     Vector2 c = {sol.x, sol.y - z};
     int i;
 
@@ -1403,15 +1589,15 @@ static void drone_monde(Vector2 sol, Color couleur, float cap, int vole)
     for (i = 0; i < 4; i++) {
         float a = cap + PI / 4 + i * PI / 2;
         Vector2 r = {c.x + cosf(a) * 10.0f, c.y + sinf(a) * 8.2f};
-        float pale = vole ? t * 22.0f + i : 0.6f;
+        float pale = nombre_si(vole, t * 22.0f + i, 0.6f);
         ligne(c.x, c.y, r.x, r.y, 2.0f, C_METAL_FONCE);
         DrawCircleV(r, 5.5f, Fade(WHITE, 0.5f));
         ligne(r.x - cosf(pale) * 5, r.y - sinf(pale) * 5, r.x + cosf(pale) * 5, r.y + sinf(pale) * 5, 1.3f, C_METAL_FONCE);
         DrawCircleV(r, 1.3f, C_METAL_FONCE);
     }
-    DrawPoly((Vector2) {c.x, c.y + 0.8f}, 4, 7.5f, cap * RAD2DEG + 45.0f, plus_sombre(couleur, 0.72f));
+    DrawPoly(point(c.x, c.y + 0.8f), 4, 7.5f, cap * RAD2DEG + 45.0f, plus_sombre(couleur, 0.72f));
     DrawPoly(c, 4, 7.0f, cap * RAD2DEG + 45.0f, couleur);
-    DrawCircleV((Vector2) {c.x + cosf(cap) * 4.5f, c.y + sinf(cap) * 4.5f}, 1.4f, (Color) {255, 236, 120, 255});   /* avant */
+    DrawCircleV(point(c.x + cosf(cap) * 4.5f, c.y + sinf(cap) * 4.5f), 1.4f, rgb(255, 236, 120));   /* avant */
     DrawCircleV(c, 1.6f, WHITE);
 }
 
@@ -1423,7 +1609,8 @@ static void coins_selection(Vector2 c)
     int i;
 
     for (i = 0; i < 4; i++) {
-        float sx = (i % 2) ? 1.0f : -1.0f, sy = (i / 2) ? 1.0f : -1.0f;
+        float sx = nombre_si(i % 2 == 1, 1.0f, -1.0f);   /* coin de droite ou de gauche */
+        float sy = nombre_si(i / 2 == 1, 1.0f, -1.0f);   /* coin du bas ou du haut */
         float x = c.x + sx * s, y = c.y + 3 + sy * s;
         ligne(x, y, x - sx * k, y, 1.6f, col);
         ligne(x, y, x, y - sy * k, 1.6f, col);
@@ -1440,23 +1627,47 @@ typedef struct {
 } t_dessin;
 static t_dessin dessins[MAX_DESSINS];
 
-static int comparer_dessins(const void *p, const void *q)
+/* Ajoute un objet à dessiner à la fin du tableau */
+static void ajouter_dessin(int *n, float y, t_type_objet type, int a, int b)
 {
-    float a = ((const t_dessin *) p)->y, b = ((const t_dessin *) q)->y;
-    return (a > b) - (a < b);
+    if (*n < MAX_DESSINS) {
+        dessins[*n].y = y;
+        dessins[*n].type = type;
+        dessins[*n].a = a;
+        dessins[*n].b = b;
+        *n = *n + 1;
+    }
+}
+
+/* Tri par insertion, du plus haut (y petit) au plus bas (y grand) sur l'écran :
+ * on prend chaque objet et on le fait reculer tant que celui d'avant est plus bas que lui. */
+static void trier_dessins(int n)
+{
+    int i, j;
+    t_dessin courant;
+
+    for (i = 1; i < n; i++) {
+        courant = dessins[i];
+        j = i - 1;
+        while (j >= 0 && dessins[j].y > courant.y) {
+            dessins[j + 1] = dessins[j];
+            j--;
+        }
+        dessins[j + 1] = courant;
+    }
 }
 
 /* Zone de la carte dans la fenêtre virtuelle, et place de la mini-carte */
 static Rectangle zone_carte(void)
 {
-    return (Rectangle) {0, bandeau, LARGEUR_GRILLE, HAUTEUR_GRILLE};
+    return rect(0, bandeau, LARGEUR_GRILLE, HAUTEUR_GRILLE);
 }
 
 static Rectangle zone_minicarte(void)
 {
     Rectangle z = zone_carte();
     float w = NB_COLONNES * MINI_CASE, h = NB_LIGNES * MINI_CASE;
-    return (Rectangle) {z.x + z.width - w - 20, z.y + 12, w + 8, h + 8};
+    return rect(z.x + z.width - w - 20, z.y + 12, w + 8, h + 8);
 }
 
 static int dans_rect(float x, float y, Rectangle r)
@@ -1468,7 +1679,7 @@ static int dans_rect(float x, float y, Rectangle r)
 static Vector2 taille_vue(void)
 {
     Rectangle z = zone_carte();
-    return (Vector2) {z.width / zoom_monde, z.height / zoom_monde};
+    return point(z.width / zoom_monde, z.height / zoom_monde);
 }
 
 static void borner_camera(void)
@@ -1476,16 +1687,29 @@ static void borner_camera(void)
     Vector2 v = taille_vue();
     float lw = NB_COLONNES * TC, lh = NB_LIGNES * TC;
 
-    centre_vue.x = (lw > v.x) ? fmaxf(v.x / 2, fminf(lw - v.x / 2, centre_vue.x)) : lw / 2;
-    centre_vue.y = (lh > v.y) ? fmaxf(v.y / 2, fminf(lh - v.y / 2, centre_vue.y)) : lh / 2;
+    /* en largeur : la vue ne doit pas dépasser à gauche ni à droite de la carte */
+    if (lw <= v.x) {
+        centre_vue.x = lw / 2;   /* la carte est plus petite que la vue : on la centre */
+    } else if (centre_vue.x < v.x / 2) {
+        centre_vue.x = v.x / 2;
+    } else if (centre_vue.x > lw - v.x / 2) {
+        centre_vue.x = lw - v.x / 2;
+    }
+    /* même chose en hauteur */
+    if (lh <= v.y) {
+        centre_vue.y = lh / 2;
+    } else if (centre_vue.y < v.y / 2) {
+        centre_vue.y = v.y / 2;
+    } else if (centre_vue.y > lh - v.y / 2) {
+        centre_vue.y = lh - v.y / 2;
+    }
 }
 
 /* Fenêtre virtuelle -> monde */
 static Vector2 vers_monde(float x, float y)
 {
     Rectangle z = zone_carte();
-    return (Vector2) {centre_vue.x + (x - (z.x + z.width / 2)) / zoom_monde,
-                      centre_vue.y + (y - (z.y + z.height / 2)) / zoom_monde};
+    return point(centre_vue.x + (x - (z.x + z.width / 2)) / zoom_monde, centre_vue.y + (y - (z.y + z.height / 2)) / zoom_monde);
 }
 
 void mettre_a_jour_camera(const t_simulation *sim)
@@ -1501,8 +1725,17 @@ void mettre_a_jour_camera(const t_simulation *sim)
     if (molette != 0.0f && dans_rect((float) x, (float) y, zone_carte())) {
         /* zoom vers la souris : le point visé reste sous le curseur */
         Vector2 avant = vers_monde((float) x, (float) y), apres;
-        zoom_monde *= (molette > 0) ? 1.15f : 1.0f / 1.15f;
-        zoom_monde = fmaxf(ZOOM_MIN, fminf(ZOOM_MAX, zoom_monde));
+        if (molette > 0) {
+            zoom_monde = zoom_monde * 1.15f;   /* molette vers l'avant : on s'approche */
+        } else {
+            zoom_monde = zoom_monde / 1.15f;   /* vers l'arrière : on s'éloigne */
+        }
+        if (zoom_monde < ZOOM_MIN) {
+            zoom_monde = ZOOM_MIN;
+        }
+        if (zoom_monde > ZOOM_MAX) {
+            zoom_monde = ZOOM_MAX;
+        }
         apres = vers_monde((float) x, (float) y);
         if (camera_libre) {
             centre_vue.x += avant.x - apres.x;
@@ -1526,7 +1759,10 @@ void mettre_a_jour_camera(const t_simulation *sim)
         camera_libre = 0;   /* revenir sur l'engin piloté */
     }
     if (!camera_libre && sim != NULL) {
-        const t_suivi *s = &suivis[sim->engin_actif == DRONE ? SUIVI_DRONE : SUIVI_ROBOT];
+        const t_suivi *s = &suivis[SUIVI_ROBOT];
+        if (sim->engin_actif == DRONE) {
+            s = &suivis[SUIVI_DRONE];
+        }
         if (s->connu) {
             float k = GetFrameTime() * 3.0f;
             if (k > 1.0f) k = 1.0f;
@@ -1561,23 +1797,21 @@ static void dessiner_minicarte(const t_simulation *sim)
     int i;
 
     rect_arrondi(r.x - 4, r.y - 4, r.width + 8, r.height + 8, 10, Fade(WHITE, 0.92f));
-    DrawTexturePro(tex_mini, (Rectangle) {0, 0, (float) tex_mini.width, (float) tex_mini.height},
-                   (Rectangle) {r.x + 4, r.y + 4, r.width - 8, r.height - 8}, (Vector2) {0, 0}, 0.0f, WHITE);
+    DrawTexturePro(tex_mini, rect(0, 0, (float) tex_mini.width, (float) tex_mini.height),
+                   rect(r.x + 4, r.y + 4, r.width - 8, r.height - 8), point(0, 0), 0.0f, WHITE);
     for (i = 0; i < sim->nb_dechets; i++) {
         if (sim->dechets[i].actif && sim->dechets[i].detecte) {
-            DrawRectangleRec((Rectangle) {r.x + 4 + sim->dechets[i].pos.col * MINI_CASE, r.y + 4 + sim->dechets[i].pos.lig * MINI_CASE,
-                                          MINI_CASE, MINI_CASE}, C_TYPE[sim->dechets[i].type]);
+            DrawRectangleRec(rect(r.x + 4 + sim->dechets[i].pos.col * MINI_CASE, r.y + 4 + sim->dechets[i].pos.lig * MINI_CASE, MINI_CASE, MINI_CASE), C_TYPE[sim->dechets[i].type]);
         }
     }
-    DrawCircleV((Vector2) {r.x + 4 + suivis[SUIVI_ROBOT].p.x * k, r.y + 4 + suivis[SUIVI_ROBOT].p.y * k}, 4, C_ROBOT);
-    DrawCircleV((Vector2) {r.x + 4 + suivis[SUIVI_DRONE].p.x * k, r.y + 4 + suivis[SUIVI_DRONE].p.y * k}, 4, C_DRONE);
-    DrawRectangleLinesEx((Rectangle) {r.x + 4 + (centre_vue.x - v.x / 2) * k, r.y + 4 + (centre_vue.y - v.y / 2) * k,
-                                      v.x * k, v.y * k}, 1.5f, WHITE);
+    DrawCircleV(point(r.x + 4 + suivis[SUIVI_ROBOT].p.x * k, r.y + 4 + suivis[SUIVI_ROBOT].p.y * k), 4, C_ROBOT);
+    DrawCircleV(point(r.x + 4 + suivis[SUIVI_DRONE].p.x * k, r.y + 4 + suivis[SUIVI_DRONE].p.y * k), 4, C_DRONE);
+    DrawRectangleLinesEx(rect(r.x + 4 + (centre_vue.x - v.x / 2) * k, r.y + 4 + (centre_vue.y - v.y / 2) * k, v.x * k, v.y * k), 1.5f, WHITE);
 }
 
 static void dessiner_monde(const t_simulation *sim, int souris_x, int souris_y)
 {
-    const t_engin *pilote = (sim->engin_actif == DRONE) ? &sim->drone : &sim->robot;
+    const t_engin *pilote = engin_suivi(sim);
     Rectangle z = zone_carte();
     Vector2 v = taille_vue(), coin;
     Rectangle vue;
@@ -1595,46 +1829,50 @@ static void dessiner_monde(const t_simulation *sim, int souris_x, int souris_y)
         suivis[SUIVI_TECH].connu = 0;
     }
     borner_camera();
-    coin = (Vector2) {centre_vue.x - v.x / 2, centre_vue.y - v.y / 2};
-    vue = (Rectangle) {coin.x, coin.y, v.x, v.y};
+    coin = point(centre_vue.x - v.x / 2, centre_vue.y - v.y / 2);
+    vue = rect(coin.x, coin.y, v.x, v.y);
 
     /* caméra du monde = caméra de la fenêtre virtuelle + zoom et déplacement de la vue */
     cm.target = centre_vue;
-    cm.offset = (Vector2) {camera.offset.x + (z.x + z.width / 2) * camera.zoom,
-                           camera.offset.y + (z.y + z.height / 2) * camera.zoom};
+    cm.offset = point(camera.offset.x + (z.x + z.width / 2) * camera.zoom, camera.offset.y + (z.y + z.height / 2) * camera.zoom);
     cm.rotation = 0.0f;
     cm.zoom = camera.zoom * zoom_monde;
 
     EndMode2D();
     BeginScissorMode((int) (camera.offset.x + z.x * camera.zoom), (int) (camera.offset.y + z.y * camera.zoom),
                      (int) (z.width * camera.zoom + 1), (int) (z.height * camera.zoom + 1));
-    ClearBackground((Color) {14, 26, 18, 255});
+    ClearBackground(rgb(14, 26, 18));
     BeginMode2D(cm);
     echelle_texte = zoom_monde;
 
     /* le sol, puis l'eau qui bouge et les petites herbes */
-    DrawRectangleRec((Rectangle) {0, NB_LIGNES * TC, NB_COLONNES * TC, 6}, (Color) {28, 54, 36, 255});
-    DrawTexturePro(tex_sol, (Rectangle) {0, 0, (float) tex_sol.width, (float) tex_sol.height},
-                   (Rectangle) {0, 0, NB_COLONNES * TC, NB_LIGNES * TC}, (Vector2) {0, 0}, 0.0f, WHITE);
-    l0 = (int) fmaxf(0, floorf(vue.y / TC) - 2);
-    l1 = (int) fminf(NB_LIGNES - 1, ceilf((vue.y + vue.height) / TC) + 2);
-    c0 = (int) fmaxf(0, floorf(vue.x / TC) - 2);
-    c1 = (int) fminf(NB_COLONNES - 1, ceilf((vue.x + vue.width) / TC) + 2);
+    DrawRectangleRec(rect(0, NB_LIGNES * TC, NB_COLONNES * TC, 6), rgb(28, 54, 36));
+    DrawTexturePro(tex_sol, rect(0, 0, (float) tex_sol.width, (float) tex_sol.height),
+                   rect(0, 0, NB_COLONNES * TC, NB_LIGNES * TC), point(0, 0), 0.0f, WHITE);
+    /* lignes et colonnes visibles à l'écran (avec 2 cases de marge), sans sortir de la grille */
+    l0 = (int) (vue.y / TC) - 2;
+    l1 = (int) ((vue.y + vue.height) / TC) + 2;
+    c0 = (int) (vue.x / TC) - 2;
+    c1 = (int) ((vue.x + vue.width) / TC) + 2;
+    if (l0 < 0) l0 = 0;
+    if (c0 < 0) c0 = 0;
+    if (l1 > NB_LIGNES - 1) l1 = NB_LIGNES - 1;
+    if (c1 > NB_COLONNES - 1) c1 = NB_COLONNES - 1;
     vagues_monde(sim, l0, l1, c0, c1);
     herbes_monde(sim, vue);
-    voile_pollution(sim, (Rectangle) {0, 0, NB_COLONNES * TC, NB_LIGNES * TC});
+    voile_pollution(sim, rect(0, 0, NB_COLONNES * TC, NB_LIGNES * TC));
 
     /* case survolée : la vraie case du moteur */
     if (souris_vers_case_monde(souris_x, souris_y, &survol)) {
         int ok = case_franchissable(sim, survol.lig, survol.col);
-        DrawRectangleLinesEx((Rectangle) {survol.col * TC + 1, survol.lig * TC + 1, TC - 2, TC - 2}, 1.5f,
-                             ok ? Fade(WHITE, 0.85f) : C_BAT_FAIBLE);
+        DrawRectangleLinesEx(rect(survol.col * TC + 1, survol.lig * TC + 1, TC - 2, TC - 2), 1.5f,
+                             couleur_si(ok, Fade(WHITE, 0.85f), C_BAT_FAIBLE));
     }
 
     /* trajet prévu */
     if (pilote->a_destination) {
         t_position p = pilote->pos, suivant;
-        Color couleur = sim->engin_actif == DRONE ? C_DRONE : C_ROBOT;
+        Color couleur = couleur_si(sim->engin_actif == DRONE, C_DRONE, C_ROBOT);
         Vector2 d;
         int pas;
         for (pas = 0; pas < NB_LIGNES * NB_COLONNES; pas++) {
@@ -1652,24 +1890,24 @@ static void dessiner_monde(const t_simulation *sim, int souris_x, int souris_y)
     for (i = 0; i < nb_decor; i++) {
         if (decor[i].x > vue.x - 2 * TC && decor[i].x < vue.x + vue.width + 2 * TC
             && decor[i].y > vue.y - TC && decor[i].y < vue.y + vue.height + 2 * TC) {
-            dessins[n++] = (t_dessin) {decor[i].y, O_DECOR, i, 0};
+            ajouter_dessin(&n, decor[i].y, O_DECOR, i, 0);
         }
     }
     for (l = l0; l <= l1; l++) {
         for (c = c0; c <= c1; c++) {
             t_case t = sim->grille[l][c];
-            if (t == STATION) dessins[n++] = (t_dessin) {l * TC + 4, O_BATIMENT, l, c};
-            else if (t == MAISON || est_centre(t)) dessins[n++] = (t_dessin) {(l + 1) * TC - 2, O_BATIMENT, l, c};
+            if (t == STATION) ajouter_dessin(&n, l * TC + 4, O_BATIMENT, l, c);
+            else if (t == MAISON || est_centre(t)) ajouter_dessin(&n, (l + 1) * TC - 2, O_BATIMENT, l, c);
         }
     }
     for (i = 0; i < sim->nb_dechets; i++) {
         if (sim->dechets[i].actif && sim->dechets[i].detecte) {
-            dessins[n++] = (t_dessin) {(sim->dechets[i].pos.lig + 0.5f) * TC + 5, O_DECHET, i, 0};
+            ajouter_dessin(&n, (sim->dechets[i].pos.lig + 0.5f) * TC + 5, O_DECHET, i, 0);
         }
     }
-    if (sim->robot.etat != TRANSPORTE) dessins[n++] = (t_dessin) {sr->p.y + 9, O_ROBOT, 0, 0};
-    if (st != NULL) dessins[n++] = (t_dessin) {st->p.y + 7, O_TECHNICIEN, 0, 0};
-    qsort(dessins, (size_t) n, sizeof(t_dessin), comparer_dessins);
+    if (sim->robot.etat != TRANSPORTE) ajouter_dessin(&n, sr->p.y + 9, O_ROBOT, 0, 0);
+    if (st != NULL) ajouter_dessin(&n, st->p.y + 7, O_TECHNICIEN, 0, 0);
+    trier_dessins(n);
 
     for (i = 0; i < n; i++) {
         const t_dessin *d = &dessins[i];
@@ -1693,7 +1931,7 @@ static void dessiner_monde(const t_simulation *sim, int souris_x, int souris_y)
                 break;
             }
             case O_ROBOT: {
-                Color coul = sim->robot.etat == EN_PANNE ? C_EN_PANNE : C_ROBOT;
+                Color coul = couleur_si(sim->robot.etat == EN_PANNE, C_EN_PANNE, C_ROBOT);
                 ombre_douce(sr->p.x + 4, sr->p.y + 9, 13, 4.5f);
                 dessiner_etat(&sim->robot, sr->p, 0);
                 if (sim->engin_actif == ROBOT && sim->robot.etat == OPERATIONNEL) coins_selection(sr->p);
@@ -1704,7 +1942,7 @@ static void dessiner_monde(const t_simulation *sim, int souris_x, int souris_y)
                 ombre_douce(st->p.x + 3, st->p.y + 12, 6, 2.5f);
                 if (sim->technicien.etat == RAMENE) {
                     Vector2 e = {st->p.x, st->p.y - 18};
-                    if (sim->technicien.cible == DRONE) drone_monde((Vector2) {e.x, e.y + 4}, C_EN_PANNE, 0, 0);
+                    if (sim->technicien.cible == DRONE) drone_monde(point(e.x, e.y + 4), C_EN_PANNE, 0, 0);
                     else icone_robot(e, C_EN_PANNE, 0.75f, sim->robot.charge);
                 }
                 icone_technicien(st->p, 1.0f, 1);
@@ -1716,9 +1954,9 @@ static void dessiner_monde(const t_simulation *sim, int souris_x, int souris_y)
     if (sim->drone.etat != TRANSPORTE) {
         dessiner_etat(&sim->drone, sd->p, 0);
         if (sim->engin_actif == DRONE && sim->drone.etat == OPERATIONNEL) {
-            coins_selection((Vector2) {sd->p.x, sd->p.y - 12});   /* autour du drone, qui vole */
+            coins_selection(point(sd->p.x, sd->p.y - 12));   /* autour du drone, qui vole */
         }
-        drone_monde(sd->p, sim->drone.etat == EN_PANNE ? C_EN_PANNE : C_DRONE, sd->cap, sim->drone.etat == OPERATIONNEL);
+        drone_monde(sd->p, couleur_si(sim->drone.etat == EN_PANNE, C_EN_PANNE, C_DRONE), sd->cap, sim->drone.etat == OPERATIONNEL);
     }
 
     echelle_texte = 1.0f;
@@ -1737,7 +1975,7 @@ static void dessiner_monde(const t_simulation *sim, int souris_x, int souris_y)
 
 void dessiner_simulation(const t_simulation *sim, int souris_x, int souris_y)
 {
-    const t_engin *pilote = (sim->engin_actif == DRONE) ? &sim->drone : &sim->robot;
+    const t_engin *pilote = engin_suivi(sim);
     t_position survol;
     int lig, col, i;
 
@@ -1759,7 +1997,7 @@ void dessiner_simulation(const t_simulation *sim, int souris_x, int souris_y)
             dessiner_decor(sim->grille[lig][col], lig, col);
         }
     }
-    voile_pollution(sim, (Rectangle) {0, bandeau, LARGEUR_GRILLE, HAUTEUR_GRILLE});
+    voile_pollution(sim, rect(0, bandeau, LARGEUR_GRILLE, HAUTEUR_GRILLE));
     for (i = 0; i < sim->nb_dechets; i++) {
         if (sim->dechets[i].actif && sim->dechets[i].detecte) {
             dessiner_dechet(&sim->dechets[i]);
@@ -1769,12 +2007,11 @@ void dessiner_simulation(const t_simulation *sim, int souris_x, int souris_y)
     /* case survolée : cadre blanc, ou rouge si l'engin ne peut pas y aller */
     if (souris_vers_case(souris_x, souris_y, &survol)) {
         int ok = case_franchissable(sim, survol.lig, survol.col);
-        DrawRectangleLinesEx((Rectangle) {ecran_x(survol.col) + 1, ecran_y(survol.lig) + 1,
-                                          TAILLE_CASE - 2, TAILLE_CASE - 2}, 2.5f,
-                             ok ? Fade(WHITE, 0.9f) : C_BAT_FAIBLE);
+        DrawRectangleLinesEx(rect(ecran_x(survol.col) + 1, ecran_y(survol.lig) + 1, TAILLE_CASE - 2, TAILLE_CASE - 2), 2.5f,
+                             couleur_si(ok, Fade(WHITE, 0.9f), C_BAT_FAIBLE));
     }
 
-    dessiner_trajet(sim, pilote, sim->engin_actif == DRONE ? C_DRONE : C_ROBOT);
+    dessiner_trajet(sim, pilote, couleur_si(sim->engin_actif == DRONE, C_DRONE, C_ROBOT));
     dessiner_robot(&sim->robot, sim->engin_actif == ROBOT);
     dessiner_technicien(sim);
     dessiner_drone(&sim->drone, sim->engin_actif == DRONE);   /* en dernier : il vole */
@@ -1798,11 +2035,11 @@ static void fond_ecran(void)
     float t = temps();
     int i;
 
-    DrawRectangleRec((Rectangle) {0, 0, LARGEUR_FENETRE, hauteur_virtuelle}, C_VERT_FONCE);
+    DrawRectangleRec(rect(0, 0, LARGEUR_FENETRE, hauteur_virtuelle), C_VERT_FONCE);
     for (i = 0; i < 9; i++) {
         float cx = (float) ((i * 397) % LARGEUR_FENETRE) + 30.0f * sinf(t * 0.3f + i);
         float cy = (float) ((i * 241) % (int) hauteur_virtuelle) + 20.0f * cosf(t * 0.25f + i * 2);
-        DrawCircleV((Vector2) {cx, cy}, 60.0f + (float) (i % 4) * 45.0f, Fade(WHITE, 0.035f));
+        DrawCircleV(point(cx, cy), 60.0f + (float) (i % 4) * 45.0f, Fade(WHITE, 0.035f));
     }
 }
 
@@ -1826,9 +2063,11 @@ void dessiner_menu(void)
         {"vient chercher à pied un engin", "en panne de batterie."}
     };
 
+    int benne_pleine[NB_TYPES_DECHETS] = {1, 1, 1};   /* pour dessiner le robot avec un déchet de chaque */
+
     fond_ecran();
     centrer_accueil();
-    logo((Vector2) {cx - largeur_texte("EcoBots", 130, 1) / 2 - 62, 140}, 46);
+    logo(point(cx - largeur_texte("EcoBots", 130, 1) / 2 - 62, 140), 46);
     texte_c("EcoBots", cx + 34, 140, 130, 1, WHITE);
     texte_c("Protection d'une réserve naturelle", cx, 226, 34, 0, C_TEXTE_CLAIR);
 
@@ -1836,10 +2075,10 @@ void dessiner_menu(void)
     for (i = 0; i < 3; i++) {
         float colx = x + w / 6 + i * w / 3;
         Vector2 ic = {colx, y + 62};
-        DrawCircleV(ic, 40, (Color) {236, 242, 232, 255});
+        DrawCircleV(ic, 40, rgb(236, 242, 232));
         if (i == 0) icone_drone(ic, C_DRONE, 2.0f, 1);
-        else if (i == 1) icone_robot(ic, C_ROBOT, 1.9f, (int[NB_TYPES_DECHETS]) {1, 1, 1});
-        else icone_technicien((Vector2) {ic.x, ic.y + 4}, 2.1f, 0);
+        else if (i == 1) icone_robot(ic, C_ROBOT, 1.9f, benne_pleine);
+        else icone_technicien(point(ic.x, ic.y + 4), 2.1f, 0);
         texte_c(titres[i], colx, y + 132, 30, 1, C_TEXTE);
         texte_c(lignes[i][0], colx, y + 168, 21, 0, C_TEXTE_DOUX);
         texte_c(lignes[i][1], colx, y + 194, 21, 0, C_TEXTE_DOUX);
@@ -1854,7 +2093,7 @@ void dessiner_menu(void)
 
 static void tuile(float x, float y, float w, const char *valeur, const char *legende, Color couleur)
 {
-    rect_arrondi(x, y, w, 110, 14, (Color) {240, 245, 237, 255});
+    rect_arrondi(x, y, w, 110, 14, rgb(240, 245, 237));
     texte_c(valeur, x + w / 2, y + 46, 56, 1, couleur);
     texte_c(legende, x + w / 2, y + 88, 20, 0, C_TEXTE_DOUX);
 }
@@ -1882,15 +2121,15 @@ void dessiner_bilan(const t_simulation *sim)
     snprintf(texte, sizeof(texte), "%d", tries);
     tuile(x + 24 + 2 * (tw + 16), y + 24, tw, texte, "déchets triés", C_BAT_OK);
     snprintf(texte, sizeof(texte), "%d", sim->stats.nb_pannes);
-    tuile(x + 24 + 3 * (tw + 16), y + 24, tw, texte, "pannes", sim->stats.nb_pannes > 0 ? C_BAT_FAIBLE : C_TEXTE);
+    tuile(x + 24 + 3 * (tw + 16), y + 24, tw, texte, "pannes", couleur_si(sim->stats.nb_pannes > 0, C_BAT_FAIBLE, C_TEXTE));
 
     texte_c("Détectés", x + 560, y + 172, 20, 0, C_TEXTE_DOUX);
     texte_c("Triés", x + 700, y + 172, 20, 0, C_TEXTE_DOUX);
     texte_c("Restés au sol", x + 860, y + 172, 20, 0, C_TEXTE_DOUX);
     for (t = 0; t < NB_TYPES_DECHETS; t++) {
         float ly = y + 214 + t * 46;
-        rect_arrondi(x + 24, ly - 20, w - 48, 40, 10, (t % 2) ? C_CARTE : (Color) {246, 249, 244, 255});
-        icone_dechet((Vector2) {x + 64, ly}, (t_type_dechet) t, 1.2f);
+        rect_arrondi(x + 24, ly - 20, w - 48, 40, 10, couleur_si(t % 2 == 1, C_CARTE, rgb(246, 249, 244)));
+        icone_dechet(point(x + 64, ly), (t_type_dechet) t, 1.2f);
         texte_g(NOM_TYPE[t], x + 92, ly, 26, 1, C_TEXTE);
         snprintf(texte, sizeof(texte), "%d", sim->stats.nb_detectes[t]);
         texte_c(texte, x + 560, ly, 26, 1, C_TEXTE);
