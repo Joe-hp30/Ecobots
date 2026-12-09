@@ -40,7 +40,7 @@ int souris_vers_case_classique(int x, int y, t_position *p)
 /* Déplacements fluides : la simulation fait sauter les engins de case en case,
  * l'affichage les fait glisser doucement vers leur nouvelle case. */
 static Vector2 pos_affichee[NB_SUIVIS];
-static int pos_connue[NB_SUIVIS] = {0, 0, 0};
+static int pos_connue[NB_SUIVIS] = {0};
 
 static Vector2 position_fluide(int qui, t_position case_reelle)
 {
@@ -228,9 +228,10 @@ static void dessiner_dechet(const t_dechet *d)
 
 /* ---------- Engins et technicien ---------- */
 
-static void dessiner_drone(const t_engin *drone, int pilote)
+/* qui : SUIVI_DRONE (drone du joueur) ou SUIVI_DRONE2 (renfort) ; couleur : couleur du drone */
+static void dessiner_drone(const t_engin *drone, int pilote, int qui, Color couleur)
 {
-    Vector2 c = position_fluide(SUIVI_DRONE, drone->pos);
+    Vector2 c = position_fluide(qui, drone->pos);
     int vole = (drone->etat == OPERATIONNEL);
     Vector2 corps = c;
 
@@ -242,19 +243,19 @@ static void dessiner_drone(const t_engin *drone, int pilote)
     }
     ombre(c.x + 3, c.y + 11, 10, 3.5f);
     dessiner_etat(drone, c, pilote);
-    icone_drone(corps, couleur_si(vole || drone->etat == EN_RECHARGE, C_DRONE, C_EN_PANNE), 1.0f, vole);
+    icone_drone(corps, couleur_si(vole || drone->etat == EN_RECHARGE, couleur, C_EN_PANNE), 1.0f, vole);
 }
 
-static void dessiner_robot(const t_engin *robot, int pilote)
+static void dessiner_robot(const t_engin *robot, int pilote, int qui, Color couleur)
 {
-    Vector2 c = position_fluide(SUIVI_ROBOT, robot->pos);
+    Vector2 c = position_fluide(qui, robot->pos);
 
     if (robot->etat == TRANSPORTE) {
         return;
     }
     ombre(c.x, c.y + 11, 13, 3.5f);
     dessiner_etat(robot, c, pilote);
-    icone_robot(c, couleur_si(robot->etat == EN_PANNE, C_EN_PANNE, C_ROBOT), 1.0f, robot->charge);
+    icone_robot(c, couleur_si(robot->etat == EN_PANNE, C_EN_PANNE, couleur), 1.0f, robot->charge);
 }
 
 static void dessiner_technicien(const t_simulation *sim)
@@ -270,10 +271,11 @@ static void dessiner_technicien(const t_simulation *sim)
     ombre(c.x, c.y + 12, 8, 3);
     if (tech->etat == RAMENE) {   /* il porte l'engin en panne au-dessus de sa tête */
         Vector2 e = {c.x, c.y - 16};
-        if (tech->cible == DRONE) {
+        const t_engin *porte = engin_de_type((t_simulation *) sim, tech->cible);
+        if (est_un_drone(sim, porte)) {
             icone_drone(e, C_EN_PANNE, 0.75f, 0);
         } else {
-            icone_robot(e, C_EN_PANNE, 0.75f, sim->robot.charge);
+            icone_robot(e, C_EN_PANNE, 0.75f, porte->charge);
         }
     }
     icone_technicien(c, 1.0f, 1);
@@ -339,7 +341,17 @@ void dessiner_vue_classique(const t_simulation *sim, int souris_x, int souris_y)
     }
 
     dessiner_trajet(sim, pilote, couleur_si(sim->engin_actif == DRONE, C_DRONE, C_ROBOT));
-    dessiner_robot(&sim->robot, sim->engin_actif == ROBOT);
+    dessiner_robot(&sim->robot, sim->engin_actif == ROBOT, SUIVI_ROBOT, C_ROBOT);
+    if (sim->robot_renfort.en_service) {
+        dessiner_robot(&sim->robot_renfort, 0, SUIVI_ROBOT2, C_ROBOT_RENFORT);
+    } else {
+        pos_connue[SUIVI_ROBOT2] = 0;
+    }
     dessiner_technicien(sim);
-    dessiner_drone(&sim->drone, sim->engin_actif == DRONE);   /* en dernier : il vole */
+    if (sim->drone_renfort.en_service) {
+        dessiner_drone(&sim->drone_renfort, 0, SUIVI_DRONE2, C_DRONE_RENFORT);
+    } else {
+        pos_connue[SUIVI_DRONE2] = 0;
+    }
+    dessiner_drone(&sim->drone, sim->engin_actif == DRONE, SUIVI_DRONE, C_DRONE);   /* en dernier : il vole */
 }

@@ -81,20 +81,21 @@ int nb_dechets_en_attente_type(const t_simulation *sim, t_type_dechet type)
 
 /* ---------- Drone : détection ---------- */
 
-/* Scanne la case du drone et ses 8 voisines. Renvoie le nombre de NOUVEAUX déchets détectés. */
-int detecter_dechets(t_simulation *sim)
+/* Scanne la case d'un drone (celui du joueur ou celui de renfort) et ses 8 voisines.
+ * Renvoie le nombre de NOUVEAUX déchets détectés. */
+int detecter_dechets_engin(t_simulation *sim, const t_engin *drone)
 {
     int dl, dc, i;
     int nouveaux = 0;
 
-    if (sim == NULL) {
+    if (sim == NULL || drone == NULL) {
         return 0;
     }
 
     for (dl = -1; dl <= 1; dl++) {
         for (dc = -1; dc <= 1; dc++) {
-            int lig = sim->drone.pos.lig + dl;
-            int col = sim->drone.pos.col + dc;
+            int lig = drone->pos.lig + dl;
+            int col = drone->pos.col + dc;
 
             if (!est_dans_grille(lig, col)) {
                 continue;   /* le drone longe un bord : cette voisine n'existe pas */
@@ -112,63 +113,79 @@ int detecter_dechets(t_simulation *sim)
     if (nouveaux > 0) {
         char texte[TAILLE_MESSAGE];
         snprintf(texte, sizeof(texte), "%d dechet(s) detecte(s) autour de (%d, %d) !",
-                 nouveaux, sim->drone.pos.lig, sim->drone.pos.col);
+                 nouveaux, drone->pos.lig, drone->pos.col);
         ecrire_message(sim, texte);
         signaler(sim, EVT_DETECTION);
     }
     return nouveaux;
 }
 
+int detecter_dechets(t_simulation *sim)
+{
+    if (sim == NULL) {
+        return 0;
+    }
+    return detecter_dechets_engin(sim, &sim->drone);
+}
+
 /* ---------- Robot : ramassage et tri ---------- */
 
-/* Le robot ramasse le déchet détecté sur sa case, s'il lui reste de la place. Renvoie 1 si ramassage. */
-int ramasser_dechet(t_simulation *sim)
+/* Un robot ramasse le déchet détecté sur sa case, s'il lui reste de la place. Renvoie 1 si ramassage. */
+int ramasser_dechet_engin(t_simulation *sim, t_engin *robot)
 {
     char texte[TAILLE_MESSAGE];
     int i;
 
-    if (sim == NULL) {
+    if (sim == NULL || robot == NULL) {
         return 0;
     }
 
-    i = indice_dechet_en(sim, sim->robot.pos.lig, sim->robot.pos.col);
+    i = indice_dechet_en(sim, robot->pos.lig, robot->pos.col);
     if (i == -1 || !sim->dechets[i].detecte) {
-        return 0;   /* pas de déchet, ou déchet pas encore repéré par le drone */
+        return 0;   /* pas de déchet, ou déchet pas encore repéré par un drone */
     }
-    if (charge_totale(&sim->robot) >= CAPACITE_ROBOT) {
+    if (charge_totale(robot) >= CAPACITE_ROBOT) {
         ecrire_message(sim, "Robot plein : videz-le dans les centres de tri.");
         signaler(sim, EVT_ROBOT_PLEIN);
         return 0;
     }
 
     sim->dechets[i].actif = 0;
-    sim->robot.charge[sim->dechets[i].type]++;
-    snprintf(texte, sizeof(texte), "Dechet (%s) ramasse : %d/%d dans le robot.",
-             NOM_TYPE[sim->dechets[i].type], charge_totale(&sim->robot), CAPACITE_ROBOT);
+    robot->charge[sim->dechets[i].type]++;
+    snprintf(texte, sizeof(texte), "Dechet (%s) ramasse : %d/%d dans le %s.",
+             NOM_TYPE[sim->dechets[i].type], charge_totale(robot), CAPACITE_ROBOT, nom_engin(sim, robot));
     ecrire_message(sim, texte);
     signaler(sim, EVT_RAMASSAGE);
     return 1;
 }
 
-/* Sur un centre de tri, le robot dépose les déchets du type accepté par ce centre.
+int ramasser_dechet(t_simulation *sim)
+{
+    if (sim == NULL) {
+        return 0;
+    }
+    return ramasser_dechet_engin(sim, &sim->robot);
+}
+
+/* Sur un centre de tri, un robot dépose les déchets du type accepté par ce centre.
  * Renvoie le nombre de déchets déposés. */
-int deposer_dechets(t_simulation *sim)
+int deposer_dechets_engin(t_simulation *sim, t_engin *robot)
 {
     char texte[TAILLE_MESSAGE];
     t_case terrain;
     t_type_dechet type;
     int nb;
 
-    if (sim == NULL || charge_totale(&sim->robot) == 0) {
+    if (sim == NULL || robot == NULL || charge_totale(robot) == 0) {
         return 0;
     }
-    terrain = sim->grille[sim->robot.pos.lig][sim->robot.pos.col];
+    terrain = sim->grille[robot->pos.lig][robot->pos.col];
     if (!est_centre(terrain)) {
         return 0;
     }
 
     type = type_du_centre(terrain);
-    nb = sim->robot.charge[type];
+    nb = robot->charge[type];
     if (nb == 0) {
         snprintf(texte, sizeof(texte), "Ce centre ne trie que le %s : rien a deposer ici.", NOM_TYPE[type]);
         ecrire_message(sim, texte);
@@ -176,12 +193,20 @@ int deposer_dechets(t_simulation *sim)
         return 0;
     }
 
-    sim->robot.charge[type] = 0;
+    robot->charge[type] = 0;
     sim->stats.nb_collectes[type] += nb;
     snprintf(texte, sizeof(texte), "%d dechet(s) de %s depose(s) au centre de tri.", nb, NOM_TYPE[type]);
     ecrire_message(sim, texte);
     signaler(sim, EVT_TRI);
     return nb;
+}
+
+int deposer_dechets(t_simulation *sim)
+{
+    if (sim == NULL) {
+        return 0;
+    }
+    return deposer_dechets_engin(sim, &sim->robot);
 }
 
 /* ---------- Apparition des déchets ---------- */
@@ -201,8 +226,11 @@ int ajouter_dechet(t_simulation *sim, int lig, int col, t_type_dechet type)
     }
     p.lig = lig;
     p.col = col;
-    if (meme_position(sim->drone.pos, p) || meme_position(sim->robot.pos, p)) {
-        return 0;   /* pas sous un engin */
+    for (i = 0; i < NB_ENGINS; i++) {
+        const t_engin *e = engin_de_type(sim, (t_type_engin) i);
+        if (e->en_service && meme_position(e->pos, p)) {
+            return 0;   /* pas sous un engin */
+        }
     }
 
     /* On réutilise d'abord la place d'un déchet déjà ramassé... */

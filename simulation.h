@@ -59,6 +59,8 @@
 #define DUREE_RECHARGE         (5 * TICKS_PAR_SECONDE)   /* recharge complète (0 -> 100 %) : 5 secondes ;
                                                             plus courte si la batterie n'est pas vide */
 #define SEUIL_BATTERIE_FAIBLE  20   /* en dessous : alerte "batterie faible" */
+#define SEUIL_RENFORTS         50   /* mode auto : au-dessus de 50 % de pollution, un 2e drone et un
+                                       2e robot viennent aider ; en dessous, ils rentrent au garage */
 #define DUREE_REPRISE_EN_MAIN  (5 * TICKS_PAR_SECONDE)   /* mode auto : après une flèche ou un clic,
                                                             le pilote laisse l'engin au joueur 5 s */
 
@@ -105,10 +107,13 @@ typedef enum {
     QUITTER
 } t_commande;
 
-/* Engin actuellement piloté */
+/* Les engins : le drone et le robot du joueur, et les renforts appelés en mode auto */
 typedef enum {
     DRONE,
-    ROBOT
+    ROBOT,
+    DRONE_RENFORT,
+    ROBOT_RENFORT,
+    NB_ENGINS
 } t_type_engin;
 
 /* État d'un engin */
@@ -148,7 +153,9 @@ typedef enum {
     EVT_AUTO_OUI           = 1 << 14,
     EVT_AUTO_NON           = 1 << 15,
     EVT_ALERTE_POLLUTION   = 1 << 16,   /* la pollution passe 50 % ou 80 % */
-    EVT_POLLUTION_DEFINITIVE = 1 << 17  /* un déchet oublié a abîmé la réserve pour de bon */
+    EVT_POLLUTION_DEFINITIVE = 1 << 17, /* un déchet oublié a abîmé la réserve pour de bon */
+    EVT_RENFORTS_ARRIVENT  = 1 << 18,   /* mode auto, pollution > 50 % : un 2e drone et un 2e robot sortent */
+    EVT_RENFORTS_RENTRENT  = 1 << 19    /* pollution < 50 % : ils rentrent au garage */
 } t_evenement;
 
 /* Coordonnées d'une case dans la grille */
@@ -180,6 +187,8 @@ typedef struct {
     int duree_recharge;            /* durée totale de la recharge en cours, en ticks */
     int batterie_debut_recharge;   /* niveau au début de la recharge */
     int reprise_en_main;           /* ticks pendant lesquels le pilote automatique laisse l'engin au joueur */
+    int en_service;                /* 1 s'il est sur la carte (toujours pour le drone et le robot du joueur) */
+    int rentre;                    /* renfort : il rentre au garage pour être rangé */
 } t_engin;
 
 /* Le technicien : un seul pour toute la réserve */
@@ -201,6 +210,7 @@ typedef struct {
     int nb_pannes;
     int nb_recharges;
     int nb_pollutions_definitives;  /* déchets restés trop longtemps au sol */
+    int nb_appels_renforts;         /* fois où les renforts sont sortis */
 } t_stats;
 
 /* Tout l'état de la simulation */
@@ -210,8 +220,12 @@ typedef struct {
     t_dechet dechets[MAX_DECHETS];
     int nb_dechets;               /* cases utilisées dans le tableau dechets */
     int prochaine_apparition;     /* ticks avant l'apparition du prochain déchet */
-    t_engin drone;
+    t_engin drone;                /* piloté par le joueur (ou par le mode auto) */
     t_engin robot;
+    t_engin drone_renfort;        /* renforts : seulement en mode auto, quand la réserve est polluée */
+    t_engin robot_renfort;
+    int renforts_appeles;         /* 1 : les renforts doivent être sur la carte */
+    t_position garage;            /* station d'où partent et où rentrent les renforts */
     t_technicien technicien;
     t_type_engin engin_actif;
     t_stats stats;
@@ -262,6 +276,7 @@ void distances_aux_stations(const t_simulation *sim, int dist[NB_LIGNES][NB_COLO
 
 t_engin *engin_pilote(t_simulation *sim);
 t_engin *engin_de_type(t_simulation *sim, t_type_engin type);
+int est_un_drone(const t_simulation *sim, const t_engin *engin);   /* drone du joueur ou de renfort */
 const char *nom_engin(const t_simulation *sim, const t_engin *engin);
 int charge_totale(const t_engin *engin);
 int deplacer_engin(t_simulation *sim, t_engin *engin, t_commande direction);
@@ -285,9 +300,12 @@ void avancer_temps(t_simulation *sim);
 
 int indice_dechet_en(const t_simulation *sim, int lig, int col);
 int dechet_visible_en(const t_simulation *sim, int lig, int col);
-int detecter_dechets(t_simulation *sim);
-int ramasser_dechet(t_simulation *sim);
+int detecter_dechets(t_simulation *sim);       /* autour du drone du joueur */
+int ramasser_dechet(t_simulation *sim);        /* par le robot du joueur */
 int deposer_dechets(t_simulation *sim);
+int detecter_dechets_engin(t_simulation *sim, const t_engin *drone);   /* autour de n'importe quel drone */
+int ramasser_dechet_engin(t_simulation *sim, t_engin *robot);
+int deposer_dechets_engin(t_simulation *sim, t_engin *robot);
 int ajouter_dechet(t_simulation *sim, int lig, int col, t_type_dechet type);
 int faire_apparaitre_dechet(t_simulation *sim);       /* appelé à chaque tick */
 void placer_dechets_depart(t_simulation *sim);
@@ -307,7 +325,8 @@ int pollution_definitive_pourcent(const t_simulation *sim);
 /* ---------- Mode automatique (pilote_auto.c) ---------- */
 
 void basculer_mode_auto(t_simulation *sim);
-void piloter_automatiquement(t_simulation *sim);      /* appelé à chaque tick en mode auto */
+void piloter_automatiquement(t_simulation *sim);      /* appelé à chaque tick (renforts compris) */
+int nb_renforts_en_service(const t_simulation *sim);
 
 /* ---------- Messages et événements (simulation.c) ---------- */
 

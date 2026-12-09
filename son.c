@@ -27,7 +27,7 @@
 
 /* Les sons, du plus important au moins important (s'il y en a trop en même temps, les premiers gagnent) */
 typedef enum {
-    S_POLLUTION_DEFINITIVE, S_PANNE, S_ALERTE, S_TRI, S_DETECTION, S_RAMASSAGE, S_ROBOT_PLEIN,
+    S_POLLUTION_DEFINITIVE, S_PANNE, S_RENFORTS_ARRIVENT, S_RENFORTS_RENTRENT, S_ALERTE, S_TRI, S_DETECTION, S_RAMASSAGE, S_ROBOT_PLEIN,
     S_MAUVAIS_CENTRE, S_BATTERIE_FAIBLE, S_TECHNICIEN_PART, S_TECHNICIEN_DEPOSE, S_RECHARGE,
     S_RECHARGE_FINIE, S_AUTO_OUI, S_AUTO_NON, S_REFUS, S_EN_ROUTE, S_CHANGER_ENGIN,
     S_DEBUT, S_FIN, S_OISEAU, S_OISEAU2,
@@ -36,7 +36,7 @@ typedef enum {
 
 /* Événement du moteur qui déclenche chaque son (0 : son joué autrement) */
 static const int EVENEMENT_DU_SON[NB_SONS] = {
-    EVT_POLLUTION_DEFINITIVE, EVT_PANNE, EVT_ALERTE_POLLUTION, EVT_TRI, EVT_DETECTION, EVT_RAMASSAGE,
+    EVT_POLLUTION_DEFINITIVE, EVT_PANNE, EVT_RENFORTS_ARRIVENT, EVT_RENFORTS_RENTRENT, EVT_ALERTE_POLLUTION, EVT_TRI, EVT_DETECTION, EVT_RAMASSAGE,
     EVT_ROBOT_PLEIN, EVT_MAUVAIS_CENTRE, EVT_BATTERIE_FAIBLE, EVT_TECHNICIEN_PART, EVT_TECHNICIEN_DEPOSE,
     EVT_RECHARGE, EVT_RECHARGE_FINIE, EVT_AUTO_OUI, EVT_AUTO_NON, EVT_REFUS, EVT_EN_ROUTE, EVT_CHANGER_ENGIN,
     0, 0, 0, 0
@@ -139,6 +139,11 @@ void charger_sons(void)
                                    {784, 784, 0.25f, 0.15f}};
     static const t_note fin[] = {{784, 784, 0.14f, 0.15f}, {659, 659, 0.14f, 0.15f}, {698, 698, 0.14f, 0.15f},
                                  {523, 523, 0.40f, 0.15f}};
+    static const t_note renforts_arrivent[] = {{392, 392, 0.09f, 0.4f}, {392, 392, 0.09f, 0.4f},
+                                               {523, 523, 0.09f, 0.4f}, {659, 659, 0.09f, 0.4f},
+                                               {784, 784, 0.30f, 0.4f}};             /* petite fanfare */
+    static const t_note renforts_rentrent[] = {{659, 659, 0.10f, 0.2f}, {523, 523, 0.10f, 0.2f},
+                                               {392, 392, 0.22f, 0.2f}};
     static const t_note oiseau[] = {{2600, 3400, 0.07f, 0.0f}, {0, 0, 0.05f, 0.0f}, {2700, 3600, 0.07f, 0.0f},
                                     {0, 0, 0.05f, 0.0f}, {3000, 2400, 0.10f, 0.0f}};
     static const t_note oiseau2[] = {{3200, 3200, 0.05f, 0.0f}, {2400, 2400, 0.05f, 0.0f}, {0, 0, 0.12f, 0.0f},
@@ -168,6 +173,8 @@ void charger_sons(void)
     sons[S_CHANGER_ENGIN] = fabriquer(changer_engin, NB_NOTES(changer_engin), VOLUME * 0.7f);
     sons[S_DEBUT] = fabriquer(debut, NB_NOTES(debut), VOLUME);
     sons[S_FIN] = fabriquer(fin, NB_NOTES(fin), VOLUME);
+    sons[S_RENFORTS_ARRIVENT] = fabriquer(renforts_arrivent, NB_NOTES(renforts_arrivent), VOLUME);
+    sons[S_RENFORTS_RENTRENT] = fabriquer(renforts_rentrent, NB_NOTES(renforts_rentrent), VOLUME);
     sons[S_OISEAU] = fabriquer(oiseau, NB_NOTES(oiseau), VOLUME_OISEAUX);
     sons[S_OISEAU2] = fabriquer(oiseau2, NB_NOTES(oiseau2), VOLUME_OISEAUX);
     sons_charges = 1;

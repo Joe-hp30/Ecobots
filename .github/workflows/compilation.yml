@@ -98,8 +98,8 @@ jobs:
             - **macOS** : télécharger `EcoBots_macOS.zip`, l'extraire, puis clic droit → Ouvrir sur `ecobots_graphique`. Ce fichier arrive quelques minutes plus tard, quand GitHub a une machine Mac libre.
           artifacts: "EcoBots_Windows.zip"
           allowUpdates: true
-          removeArtifacts: true
-          replacesArtifacts: true
+          removeArtifacts: false   # ne PAS effacer le zip Mac : il reste téléchargeable jusqu'à ce que le nouveau le remplace
+          replacesArtifacts: true  # remplace seulement le zip Windows
           prerelease: false
           makeLatest: true
 

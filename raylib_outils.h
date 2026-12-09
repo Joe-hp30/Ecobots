@@ -41,6 +41,8 @@ static const Color C_TOIT         = {196, 82, 60, 255};
 static const Color C_BOIS         = {122, 76, 46, 255};
 static const Color C_VITRE        = {176, 224, 248, 255};
 static const Color C_DRONE        = {45, 104, 232, 255};
+static const Color C_DRONE_RENFORT = {28, 160, 200, 255};   /* renforts : autres couleurs */
+static const Color C_ROBOT_RENFORT = {205, 55, 95, 255};
 static const Color C_ROBOT        = {245, 140, 35, 255};
 static const Color C_GILET        = {255, 122, 42, 255};
 static const Color C_PEAU         = {240, 196, 140, 255};
@@ -115,7 +117,7 @@ void dessiner_etat(const t_engin *engin, Vector2 c, int pilote);   /* anneau : p
 
 /* ---------- Les deux vues de la réserve ---------- */
 
-enum { SUIVI_DRONE, SUIVI_ROBOT, SUIVI_TECH, NB_SUIVIS };   /* ce dont on suit la position affichée */
+enum { SUIVI_DRONE, SUIVI_ROBOT, SUIVI_TECH, SUIVI_DRONE2, SUIVI_ROBOT2, NB_SUIVIS };   /* positions affichées suivies */
 
 int vue_classique_active(void);
 void dessiner_vue_monde(const t_simulation *sim, int souris_x, int souris_y);
