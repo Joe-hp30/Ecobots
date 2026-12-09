@@ -7,6 +7,7 @@
  */
 
 #include <stdio.h>
+#include <stdlib.h>
 #include "simulation.h"
 
 static int nb_reussis = 0;
@@ -30,6 +31,15 @@ static int position_vaut(t_position p, int lig, int col)
     return p.lig == lig && p.col == col;
 }
 
+/* Réserve fixe SANS les déchets de départ (tirés au hasard) : les tests posent eux-mêmes leurs déchets */
+static void init_test(t_simulation *sim)
+{
+    init_simulation(sim);
+    sim->nb_dechets = 0;
+    sim->stats.nb_apparus = 0;
+    lire_evenements(sim);
+}
+
 /* Fait avancer le temps de n ticks */
 static void attendre_ticks(t_simulation *sim, int n)
 {
@@ -44,7 +54,7 @@ static void test_carte(void)
     t_simulation sim;
 
     printf("Carte\n");
-    init_simulation(&sim);
+    init_test(&sim);
     VERIFIER(sim.grille[1][7] == FORET && sim.grille[1][21] == FALAISE && sim.grille[7][15] == EAU,
              "T1  les trois obstacles naturels sont charges");
     VERIFIER(sim.grille[1][1] == CENTRE_PLASTIQUE && sim.grille[7][38] == CENTRE_VERRE
@@ -55,13 +65,83 @@ static void test_carte(void)
              "T1d les engins demarrent sur un centre, batterie pleine");
 }
 
+static void test_reserve_aleatoire(void)
+{
+    t_simulation sim, autre;
+    int graine, toutes_bonnes = 1, toutes_aleatoires = 1, l, c, differentes = 0;
+    char raison[100];
+
+    printf("Reserve aleatoire (E1) et proportions\n");
+    init_simulation(&sim);
+    VERIFIER(reserve_bien_proportionnee(&sim, raison, sizeof(raison)), "G1  la reserve fixe est bien proportionnee");
+
+    for (graine = 1; graine <= 50; graine++) {
+        srand((unsigned int) graine);
+        init_simulation_aleatoire(&sim);
+        toutes_aleatoires = toutes_aleatoires && sim.reserve_aleatoire;
+        toutes_bonnes = toutes_bonnes && reserve_bien_proportionnee(&sim, raison, sizeof(raison));
+    }
+    VERIFIER(toutes_aleatoires && toutes_bonnes, "G2  50 reserves tirees au hasard : toutes bien proportionnees");
+
+    srand(1);
+    init_simulation_aleatoire(&sim);
+    srand(2);
+    init_simulation_aleatoire(&autre);
+    for (l = 0; l < NB_LIGNES; l++) {
+        for (c = 0; c < NB_COLONNES; c++) {
+            differentes += sim.grille[l][c] != autre.grille[l][c];
+        }
+    }
+    VERIFIER(differentes > 100, "G3  deux reserves aleatoires sont differentes");
+
+    /* Le controle refuse les mauvaises reserves */
+    init_simulation(&sim);
+    for (l = 0; l < NB_LIGNES; l++) {
+        sim.grille[l][20] = FALAISE;   /* une falaise coupe la reserve en deux */
+    }
+    VERIFIER(!reserve_bien_proportionnee(&sim, raison, sizeof(raison)), "G4  refusee : reserve coupee en deux");
+    init_simulation(&sim);
+    for (l = 0; l < NB_LIGNES / 2; l++) {
+        for (c = 0; c < NB_COLONNES; c++) {
+            if (sim.grille[l][c] == LIBRE) {
+                sim.grille[l][c] = EAU;
+            }
+        }
+    }
+    VERIFIER(!reserve_bien_proportionnee(&sim, raison, sizeof(raison)), "G5  refusee : beaucoup trop d'eau");
+    init_simulation(&sim);
+    sim.grille[2][3] = LIBRE;   /* une station en moins */
+    VERIFIER(!reserve_bien_proportionnee(&sim, raison, sizeof(raison)), "G6  refusee : il manque une station");
+    init_simulation(&sim);
+    sim.grille[1][2] = CENTRE_VERRE;   /* collé au centre plastique */
+    VERIFIER(!reserve_bien_proportionnee(&sim, raison, sizeof(raison)), "G7  refusee : deux batiments se touchent");
+}
+
+static void test_evenements(void)
+{
+    t_simulation sim;
+    int evts;
+
+    printf("Evenements pour les sons\n");
+    init_test(&sim);
+    ajouter_dechet(&sim, 5, 10, PLASTIQUE);
+    placer(&sim.drone, 4, 9);
+    detecter_dechets(&sim);
+    appliquer_commande(&sim, CHANGER_ENGIN);
+    evts = lire_evenements(&sim);
+    VERIFIER((evts & EVT_DETECTION) && (evts & EVT_CHANGER_ENGIN), "E1  le moteur note ce qui vient de se passer");
+    VERIFIER(lire_evenements(&sim) == 0, "E2  une fois lus, les evenements sont effaces");
+    definir_destination(&sim, 1, 7);   /* foret */
+    VERIFIER(lire_evenements(&sim) & EVT_REFUS, "E3  trajet refuse : evenement REFUS");
+}
+
 static void test_deplacements(void)
 {
     t_simulation sim;
     int i;
 
     printf("Deplacements manuels\n");
-    init_simulation(&sim);
+    init_test(&sim);
 
     placer(&sim.drone, 0, 5);
     for (i = 0; i < 5; i++) {
@@ -80,7 +160,7 @@ static void test_deplacements(void)
     placer(&sim.robot, 4, 0);
     VERIFIER(deplacer_engin(&sim, &sim.robot, DROITE) == 1 && sim.robot.pos.col == 1, "T3e deplacement valide");
 
-    init_simulation(&sim);
+    init_test(&sim);
     placer(&sim.drone, 4, 4);
     appliquer_commande(&sim, DROITE);
     VERIFIER(position_vaut(sim.drone.pos, 4, 5) && sim.drone.batterie == BATTERIE_MAX - CONSO_DRONE,
@@ -92,7 +172,7 @@ static void test_clic(void)
     t_simulation sim;
 
     printf("Deplacement au clic\n");
-    init_simulation(&sim);
+    init_test(&sim);
     VERIFIER(definir_destination(&sim, 1, 7) == 0, "C1  clic sur une foret : refuse");
     VERIFIER(definir_destination(&sim, 9, 12) == 0, "C1b clic sur la maison : refuse");
     VERIFIER(definir_destination(&sim, 0, 10) == 1 && sim.drone.a_destination, "C2  clic valide : trajet lance");
@@ -103,19 +183,19 @@ static void test_clic(void)
     VERIFIER(position_vaut(sim.drone.pos, 0, 10) && !sim.drone.a_destination, "C4  l'engin arrive a destination");
     VERIFIER(sim.drone.batterie == BATTERIE_MAX - 10 * CONSO_DRONE, "C4b plus court chemin : 10 cases, 20 %");
 
-    init_simulation(&sim);
+    init_test(&sim);
     placer(&sim.drone, 0, 5);
     definir_destination(&sim, 4, 8);   /* il faut contourner la foret */
     attendre_ticks(&sim, 100);
     VERIFIER(position_vaut(sim.drone.pos, 4, 8), "C5  le trajet contourne les obstacles");
 
-    init_simulation(&sim);
+    init_test(&sim);
     definir_destination(&sim, 0, 30);
     attendre_ticks(&sim, 4);
     appliquer_commande(&sim, BAS);
     VERIFIER(!sim.drone.a_destination, "C6  une fleche annule le trajet automatique");
 
-    init_simulation(&sim);
+    init_test(&sim);
     ajouter_dechet(&sim, 0, 6, VERRE);
     sim.dechets[0].detecte = 1;
     appliquer_commande(&sim, CHANGER_ENGIN);
@@ -130,17 +210,17 @@ static void test_detection(void)
 
     printf("Detection (F6)\n");
 
-    init_simulation(&sim);
+    init_test(&sim);
     ajouter_dechet(&sim, 5, 10, PLASTIQUE);
     placer(&sim.drone, 4, 9);
     VERIFIER(detecter_dechets(&sim) == 1 && dechet_visible_en(&sim, 5, 10), "D1  dechet detecte en diagonale");
 
-    init_simulation(&sim);
+    init_test(&sim);
     ajouter_dechet(&sim, 5, 10, PLASTIQUE);
     placer(&sim.drone, 3, 10);
     VERIFIER(detecter_dechets(&sim) == 0 && !dechet_visible_en(&sim, 5, 10), "D2  dechet a 2 cases : pas detecte");
 
-    init_simulation(&sim);
+    init_test(&sim);
     ajouter_dechet(&sim, 0, 0, METAL);
     placer(&sim.drone, 0, 1);
     VERIFIER(detecter_dechets(&sim) == 1 && sim.stats.nb_detectes[METAL] == 1,
@@ -154,18 +234,18 @@ static void test_tri(void)
 
     printf("Ramassage et tri (E2)\n");
 
-    init_simulation(&sim);
+    init_test(&sim);
     ajouter_dechet(&sim, 4, 10, VERRE);
     sim.dechets[0].detecte = 1;
     placer(&sim.robot, 4, 10);
     VERIFIER(ramasser_dechet(&sim) == 1 && sim.robot.charge[VERRE] == 1, "R1  le robot ramasse un dechet detecte");
 
-    init_simulation(&sim);
+    init_test(&sim);
     ajouter_dechet(&sim, 4, 10, VERRE);
     placer(&sim.robot, 4, 10);
     VERIFIER(ramasser_dechet(&sim) == 0, "R2  dechet non detecte : rien ne se passe");
 
-    init_simulation(&sim);
+    init_test(&sim);
     ajouter_dechet(&sim, 4, 10, METAL);
     sim.dechets[0].detecte = 1;
     sim.robot.charge[PLASTIQUE] = 2;
@@ -174,7 +254,7 @@ static void test_tri(void)
     VERIFIER(ramasser_dechet(&sim) == 0 && indice_dechet_en(&sim, 4, 10) != -1,
              "R3  robot plein (3 dechets, tous types) : il ne prend plus rien");
 
-    init_simulation(&sim);
+    init_test(&sim);
     sim.robot.charge[PLASTIQUE] = 1;
     sim.robot.charge[VERRE] = 2;
     placer(&sim.robot, 1, 1);   /* centre plastique */
@@ -195,7 +275,7 @@ static void test_apparition(void)
     int lig, col, ajoutes = 0;
 
     printf("Apparition des dechets (F5)\n");
-    init_simulation(&sim);
+    init_test(&sim);
 
     VERIFIER(ajouter_dechet(&sim, 1, 7, PLASTIQUE) == 0, "A1  pas de dechet dans une foret");
     VERIFIER(ajouter_dechet(&sim, 2, 3, PLASTIQUE) == 0 && ajouter_dechet(&sim, 9, 12, PLASTIQUE) == 0
@@ -214,24 +294,22 @@ static void test_apparition(void)
     VERIFIER(ajouter_dechet(&sim, 14, 29, VERRE) == 1 && sim.nb_dechets == MAX_DECHETS,
              "A3  la place d'un dechet ramasse est reutilisee");
 
-    init_simulation(&sim);
+    init_test(&sim);
     attendre_ticks(&sim, 3000);   /* 5 minutes */
-    VERIFIER(sim.stats.nb_apparus > 10, "A4  des dechets apparaissent avec le temps");
+    VERIFIER(sim.stats.nb_apparus >= 5, "A4  des dechets apparaissent avec le temps");
 }
 
 static void test_equilibre_dechets(void)
 {
     t_simulation sim;
-    int t, au_sol, maxi = 0, apres_une_minute = 0;
+    int t, au_sol, maxi = 0, apres_une_minute = 0, k, debut = 0, fin = 0, graine;
 
-    printf("Apparition equilibree des dechets\n");
-    VERIFIER(proba_apparition(0) == PROBA_RATTRAPAGE, "Q1  peu de dechets au sol : ils apparaissent vite");
-    VERIFIER(proba_apparition(MIN_DECHETS_AU_SOL) <= PROBA_APPARITION
-             && proba_apparition(MAX_DECHETS_AU_SOL - 1) < proba_apparition(MIN_DECHETS_AU_SOL),
-             "Q2  plus il y a de dechets au sol, moins il en apparait");
-    VERIFIER(proba_apparition(MAX_DECHETS_AU_SOL) == 0, "Q3  au-dela du maximum, plus aucun n'apparait");
-
+    printf("Apparition reguliere des dechets\n");
     init_simulation(&sim);
+    VERIFIER(nb_dechets_au_sol(&sim) == NB_DECHETS_DEPART, "Q1  au depart, quelques dechets sont deja caches");
+    VERIFIER(delai_apparition(0) == DELAI_APPARITION && delai_apparition(5) > delai_apparition(0),
+             "Q2  plus il y a de dechets au sol, plus le suivant se fait attendre");
+
     for (t = 0; t < 10 * 60 * TICKS_PAR_SECONDE; t++) {   /* 10 minutes sans rien ramasser */
         avancer_temps(&sim);
         au_sol = nb_dechets_au_sol(&sim);
@@ -242,8 +320,27 @@ static void test_equilibre_dechets(void)
             apres_une_minute = au_sol;
         }
     }
-    VERIFIER(apres_une_minute >= MIN_DECHETS_AU_SOL, "Q4  au bout d'une minute, il y a deja des dechets");
-    VERIFIER(maxi <= MAX_DECHETS_AU_SOL, "Q5  jamais plus de MAX_DECHETS_AU_SOL dechets au sol");
+    VERIFIER(apres_une_minute > NB_DECHETS_DEPART, "Q3  au bout d'une minute, de nouveaux dechets sont apparus");
+    VERIFIER(maxi <= MAX_DECHETS_AU_SOL, "Q4  jamais plus de MAX_DECHETS_AU_SOL dechets au sol");
+
+    /* En mode auto (on ramasse), le rythme est le meme au debut et a la fin de la partie */
+    for (graine = 1; graine <= 10; graine++) {
+        srand((unsigned int) graine);
+        init_simulation(&sim);
+        appliquer_commande(&sim, MODE_AUTO);
+        for (t = 0; t < 10 * 60 * TICKS_PAR_SECONDE; t++) {
+            k = sim.stats.nb_apparus;
+            avancer_temps(&sim);
+            if (sim.stats.nb_apparus > k && t < 3 * 60 * TICKS_PAR_SECONDE) {
+                debut++;   /* apparus pendant les 3 premieres minutes */
+            }
+            if (sim.stats.nb_apparus > k && t >= 7 * 60 * TICKS_PAR_SECONDE) {
+                fin++;     /* apparus pendant les 3 dernieres minutes */
+            }
+        }
+    }
+    VERIFIER(debut * 10 >= fin * 7 && fin * 10 >= debut * 7,
+             "Q5  meme rythme d'apparition au debut et a la fin (a 30 % pres)");
 }
 
 static void test_trajets(void)
@@ -252,7 +349,7 @@ static void test_trajets(void)
     int t, passe_station = 0;
 
     printf("Trajets automatiques\n");
-    init_simulation(&sim);
+    init_test(&sim);
     placer(&sim.drone, 2, 2);
     VERIFIER(definir_destination(&sim, 2, 4) == 1, "C1  trajet de part et d'autre d'une station");
     for (t = 0; t < 100 && sim.drone.a_destination; t++) {
@@ -264,11 +361,11 @@ static void test_trajets(void)
     VERIFIER(!passe_station && position_vaut(sim.drone.pos, 2, 4) && sim.drone.etat == OPERATIONNEL,
              "C2  le trajet contourne la station (pas de recharge en chemin)");
 
-    init_simulation(&sim);
+    init_test(&sim);
     placer(&sim.drone, 2, 2);
     VERIFIER(definir_destination(&sim, 2, 3) == 1, "C3  on peut toujours aller SUR une station");
 
-    init_simulation(&sim);
+    init_test(&sim);
     sim.engin_actif = ROBOT;
     placer(&sim.robot, 1, 0);
     sim.robot.charge[PLASTIQUE] = 1;   /* il le viderait s'il passait sur le centre plastique (1, 1) */
@@ -279,7 +376,7 @@ static void test_trajets(void)
     VERIFIER(sim.robot.charge[PLASTIQUE] == 1 && position_vaut(sim.robot.pos, 1, 2),
              "C5  le trajet contourne le centre de tri");
 
-    init_simulation(&sim);
+    init_test(&sim);
     placer(&sim.drone, 4, 4);
     sim.drone.batterie = 10;   /* 5 cases de vol */
     VERIFIER(definir_destination(&sim, 4, 30) == 0 && !sim.drone.a_destination,
@@ -295,7 +392,7 @@ static void test_pollution(void)
     int t, i, maxi = 0;
 
     printf("Pollution de la reserve\n");
-    init_simulation(&sim);
+    init_test(&sim);
     VERIFIER(sim.pollution == 0 && pollution_pourcent(&sim) == 0, "N1  au debut, la reserve n'est pas polluee");
     ajouter_dechet(&sim, 4, 10, PLASTIQUE);
     for (t = 0; t < DELAI_POLLUTION - 1; t++) {
@@ -332,15 +429,50 @@ static void test_pollution(void)
     VERIFIER(sim.pollution <= POLLUTION_MAX && pollution_pourcent(&sim) <= 100, "N6  jamais plus de 100 %");
 }
 
+static void test_pollution_definitive(void)
+{
+    t_simulation sim;
+    int t, evts = 0, mini;
+
+    printf("Pollution definitive (dechet oublie trop longtemps)\n");
+    init_test(&sim);
+    ajouter_dechet(&sim, 4, 10, PLASTIQUE);
+    sim.prochaine_apparition = 100000;   /* pas d'autre dechet pendant ce test */
+    attendre_ticks(&sim, DELAI_POLLUTION_DEFINITIVE - 1);
+    VERIFIER(sim.pollution_definitive == 0, "W1  avant 2 minutes, aucun degat definitif");
+    for (t = 0; t < 2; t++) {
+        avancer_temps(&sim);
+        evts = evts | lire_evenements(&sim);
+    }
+    VERIFIER(sim.pollution_definitive == POLLUTION_DEFINITIVE_PAR_DECHET && sim.stats.nb_pollutions_definitives == 1
+             && (evts & EVT_POLLUTION_DEFINITIVE), "W2  au bout de 2 minutes : +5 % definitifs, et l'IHM est prevenue");
+    attendre_ticks(&sim, 600);
+    VERIFIER(sim.pollution_definitive == POLLUTION_DEFINITIVE_PAR_DECHET,
+             "W3  un meme dechet ne compte qu'une fois");
+
+    sim.dechets[0].actif = 0;   /* on ramasse enfin le dechet */
+    mini = sim.pollution;
+    for (t = 0; t < 5 * 60 * TICKS_PAR_SECONDE; t++) {
+        avancer_temps(&sim);
+        if (sim.pollution < mini) {
+            mini = sim.pollution;
+        }
+    }
+    VERIFIER(mini >= POLLUTION_DEFINITIVE_PAR_DECHET && sim.pollution == POLLUTION_DEFINITIVE_PAR_DECHET,
+             "W4  apres le ramassage, la pollution redescend mais jamais sous la part definitive");
+    VERIFIER(pollution_definitive_pourcent(&sim) == 5, "W5  part definitive : 5 %");
+}
+
 static void test_mode_auto(void)
 {
     t_simulation sim;
-    int t, tries = 0, k;
+    int t, tries = 0, k, graine, pannes = 0, pannes_aleatoires = 0, depose = 0;
 
     printf("Mode automatique\n");
     init_simulation(&sim);
     appliquer_commande(&sim, MODE_AUTO);
-    VERIFIER(sim.mode_auto == 1, "U1  la commande MODE_AUTO active le pilote automatique");
+    VERIFIER(sim.mode_auto == 1 && (lire_evenements(&sim) & EVT_AUTO_OUI),
+             "U1  la commande MODE_AUTO active le pilote automatique");
     for (t = 0; t < 5 * 60 * TICKS_PAR_SECONDE; t++) {   /* 5 minutes sans toucher a rien */
         avancer_temps(&sim);
     }
@@ -348,9 +480,36 @@ static void test_mode_auto(void)
         tries += sim.stats.nb_collectes[k];
     }
     VERIFIER(tries > 0, "U2  en 5 minutes, des dechets sont detectes puis tries tout seuls");
-    VERIFIER(sim.stats.nb_pannes == 0, "U3  le pilote automatique rentre se recharger a temps (aucune panne)");
     appliquer_commande(&sim, MODE_AUTO);
-    VERIFIER(sim.mode_auto == 0, "U4  la meme commande rend la main au joueur");
+    VERIFIER(sim.mode_auto == 0, "U3  la meme commande rend la main au joueur");
+
+    /* Le bug d'avant : robot avec 2 verres loin des centres verre -> il partait et tombait en panne */
+    init_test(&sim);
+    sim.prochaine_apparition = 100000;
+    placer(&sim.robot, 3, 3);
+    sim.robot.charge[VERRE] = 2;
+    appliquer_commande(&sim, MODE_AUTO);
+    for (t = 0; t < 3 * 60 * TICKS_PAR_SECONDE && !depose; t++) {
+        avancer_temps(&sim);
+        depose = sim.stats.nb_collectes[VERRE] == 2;
+    }
+    VERIFIER(depose && sim.stats.nb_pannes == 0,
+             "U4  centre trop loin pour la batterie : le robot passe par une station, sans panne");
+
+    for (graine = 1; graine <= 20; graine++) {   /* 20 parties de 10 minutes */
+        srand((unsigned int) graine);
+        init_simulation(&sim);
+        appliquer_commande(&sim, MODE_AUTO);
+        attendre_ticks(&sim, 10 * 60 * TICKS_PAR_SECONDE);
+        pannes += sim.stats.nb_pannes;
+
+        init_simulation_aleatoire(&sim);
+        appliquer_commande(&sim, MODE_AUTO);
+        attendre_ticks(&sim, 10 * 60 * TICKS_PAR_SECONDE);
+        pannes_aleatoires += sim.stats.nb_pannes;
+    }
+    VERIFIER(pannes == 0, "U5  20 parties de 10 min en mode auto : aucune panne");
+    VERIFIER(pannes_aleatoires == 0, "U6  idem sur 20 reserves aleatoires");
 }
 
 static void test_recharge(void)
@@ -358,14 +517,14 @@ static void test_recharge(void)
     t_simulation sim;
 
     printf("Batteries et recharge (E3) : 5 s si vide, moins si la batterie est plus haute\n");
-    init_simulation(&sim);
+    init_test(&sim);
     sim.engin_actif = ROBOT;
     placer(&sim.robot, 4, 4);
     sim.robot.charge[METAL] = 3;
     appliquer_commande(&sim, DROITE);
     VERIFIER(sim.robot.batterie == BATTERIE_MAX - 4, "B1  le robot plein use 4 % par case");
 
-    init_simulation(&sim);
+    init_test(&sim);
     placer(&sim.drone, 2, 4);
     sim.drone.batterie = 10;
     appliquer_commande(&sim, GAUCHE);   /* arrive sur la station (2, 3) */
@@ -393,7 +552,7 @@ static void test_technicien(void)
     int t, vu_va_chercher = 0, vu_porte = 0, chemin_valide = 1, porte_ensemble = 1, deux_portes = 0;
 
     printf("Panne et technicien\n");
-    init_simulation(&sim);
+    init_test(&sim);
     placer(&sim.drone, 4, 4);
     sim.drone.batterie = 2;
     appliquer_commande(&sim, DROITE);   /* (4, 5), batterie a 0 */
@@ -425,7 +584,7 @@ static void test_technicien(void)
              "P7  le technicien est rentre chez lui");
 
     /* Deux pannes en meme temps : un seul technicien les traite l'une apres l'autre */
-    init_simulation(&sim);
+    init_test(&sim);
     placer(&sim.drone, 0, 20);
     placer(&sim.robot, 18, 10);
     sim.robot.charge[VERRE] = 2;
@@ -448,7 +607,7 @@ static void test_commandes(void)
     t_simulation sim;
 
     printf("Commandes (F7, F12)\n");
-    init_simulation(&sim);
+    init_test(&sim);
     appliquer_commande(&sim, CHANGER_ENGIN);
     VERIFIER(sim.engin_actif == ROBOT, "K1  Tab : on pilote le robot");
     appliquer_commande(&sim, AUCUNE);
@@ -463,6 +622,7 @@ int main(void)
 {
     printf("===== Tests du moteur EcoBots =====\n\n");
     test_carte();
+    test_reserve_aleatoire();
     test_deplacements();
     test_clic();
     test_detection();
@@ -471,10 +631,12 @@ int main(void)
     test_equilibre_dechets();
     test_trajets();
     test_pollution();
+    test_pollution_definitive();
     test_mode_auto();
     test_recharge();
     test_technicien();
     test_commandes();
+    test_evenements();
     printf("\n%d test(s) reussi(s), %d echec(s)\n", nb_reussis, nb_echecs);
     return nb_echecs == 0 ? 0 : 1;
 }

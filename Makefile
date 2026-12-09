@@ -9,8 +9,9 @@
 CC      = gcc
 CFLAGS  = -std=c99 -Wall -Wextra -g
 
-SOURCES_CONSOLE   = main.c simulation.c affichage.c saisie.c
-SOURCES_GRAPHIQUE = main_raylib.c simulation.c affichage_raylib.c son.c
+MOTEUR            = simulation.c dechets.c pilote_auto.c carte.c
+SOURCES_CONSOLE   = main.c $(MOTEUR) affichage.c saisie.c
+SOURCES_GRAPHIQUE = main_raylib.c $(MOTEUR) affichage_raylib.c son.c
 
 # Options pour raylib : Homebrew sur Mac, paquets du système sous Linux.
 # On peut les remplacer :  make graphique RAYLIB="-I... -L... -lraylib ..."
@@ -32,8 +33,8 @@ ifeq ($(shell uname),Darwin)
 endif
 	$(CC) $(CFLAGS) -o ecobots_graphique $(SOURCES_GRAPHIQUE) $(RAYLIB)
 
-tests: tests.c simulation.c simulation.h
-	$(CC) $(CFLAGS) -o lancer_tests tests.c simulation.c
+tests: tests.c $(MOTEUR) simulation.h
+	$(CC) $(CFLAGS) -o lancer_tests tests.c $(MOTEUR)
 	./lancer_tests
 
 clean:
