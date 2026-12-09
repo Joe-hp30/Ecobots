@@ -59,6 +59,8 @@
 #define DUREE_RECHARGE         (5 * TICKS_PAR_SECONDE)   /* recharge complète (0 -> 100 %) : 5 secondes ;
                                                             plus courte si la batterie n'est pas vide */
 #define SEUIL_BATTERIE_FAIBLE  20   /* en dessous : alerte "batterie faible" */
+#define DUREE_REPRISE_EN_MAIN  (5 * TICKS_PAR_SECONDE)   /* mode auto : après une flèche ou un clic,
+                                                            le pilote laisse l'engin au joueur 5 s */
 
 /* ---------- Constantes : réserve aléatoire (extension E1, voir carte.c) ---------- */
 
@@ -177,6 +179,7 @@ typedef struct {
     int temps_recharge;            /* ticks de recharge restants */
     int duree_recharge;            /* durée totale de la recharge en cours, en ticks */
     int batterie_debut_recharge;   /* niveau au début de la recharge */
+    int reprise_en_main;           /* ticks pendant lesquels le pilote automatique laisse l'engin au joueur */
 } t_engin;
 
 /* Le technicien : un seul pour toute la réserve */

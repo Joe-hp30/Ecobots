@@ -443,6 +443,7 @@ int definir_destination(t_simulation *sim, int lig, int col)
     engin->destination = cible;
     engin->a_destination = !meme_position(engin->pos, cible);
     engin->attente_pas = 0;
+    engin->reprise_en_main = DUREE_REPRISE_EN_MAIN;   /* en mode auto, le pilote respecte ce trajet */
     if (engin->a_destination) {
         ecrire_message(sim, "En route !");
         signaler(sim, EVT_EN_ROUTE);
@@ -590,6 +591,7 @@ void appliquer_commande(t_simulation *sim, t_commande cmd)
                 break;
             }
             engin->a_destination = 0;   /* une touche annule le trajet automatique */
+            engin->reprise_en_main = DUREE_REPRISE_EN_MAIN;   /* le joueur a la main, même en mode auto */
             conso = consommation_deplacement(sim, engin);   /* avant un éventuel ramassage */
             if (!deplacer_engin(sim, engin, cmd)) {
                 ecrire_message(sim, "Deplacement impossible (obstacle, maison ou bord).");
@@ -769,6 +771,12 @@ void avancer_temps(t_simulation *sim)
 {
     if (sim == NULL || !sim->en_cours) {
         return;
+    }
+    if (sim->drone.reprise_en_main > 0) {
+        sim->drone.reprise_en_main--;
+    }
+    if (sim->robot.reprise_en_main > 0) {
+        sim->robot.reprise_en_main--;
     }
     if (sim->mode_auto) {
         piloter_automatiquement(sim);

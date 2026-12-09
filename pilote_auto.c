@@ -15,6 +15,10 @@
  * Sinon il passe d'abord par la station qui fait faire le moins de détour, se recharge, et repart.
  * Une vérification à chaque tick le renvoie à la station s'il a dépensé plus que prévu
  * (le robot consomme plus quand il ramasse un déchet en chemin) : en mode auto, plus de panne.
+ *
+ * Le joueur garde la main : après une flèche ou un clic, le pilote laisse cet engin tranquille
+ * pendant DUREE_REPRISE_EN_MAIN (5 s). Aux flèches, on peut donc aller jusqu'à la panne ;
+ * le technicien viendra le chercher.
  */
 
 #include <stdlib.h>
@@ -183,9 +187,9 @@ static void verifier_batterie(t_simulation *sim, t_engin *engin, int dist_statio
 {
     int reste, besoin;
 
-    if (engin->etat != OPERATIONNEL || !engin->a_destination
+    if (engin->etat != OPERATIONNEL || !engin->a_destination || engin->reprise_en_main > 0
         || sim->grille[engin->destination.lig][engin->destination.col] == STATION) {
-        return;
+        return;   /* le joueur a la main : il a le droit d'aller jusqu'à la panne */
     }
     reste = distance_trajet(sim, engin->pos, engin->destination, 0);
     if (reste < 0 || dist_station[engin->destination.lig][engin->destination.col] < 0) {
@@ -230,8 +234,8 @@ static void piloter_drone(t_simulation *sim, int dist_station[NB_LIGNES][NB_COLO
     int l, c, score, meilleur = -1000000;
     t_position cible = d->pos;
 
-    if (d->etat != OPERATIONNEL || d->a_destination) {
-        return;
+    if (d->etat != OPERATIONNEL || d->a_destination || d->reprise_en_main > 0) {
+        return;   /* occupé, ou le joueur vient de le piloter lui-même */
     }
     calculer_distances(sim, d->pos, 0, d_engin);   /* distance entre le drone et chaque case */
 
@@ -280,8 +284,8 @@ static void piloter_robot(t_simulation *sim, int dist_station[NB_LIGNES][NB_COLO
     int meilleur_dechet = -1, score_dechet = 0, meilleur_centre = -1, score_centre = 0;
     t_position dechet = r->pos, centre = r->pos;
 
-    if (r->etat != OPERATIONNEL || r->a_destination) {
-        return;
+    if (r->etat != OPERATIONNEL || r->a_destination || r->reprise_en_main > 0) {
+        return;   /* occupé, ou le joueur vient de le piloter lui-même */
     }
     calculer_distances(sim, r->pos, 0, d_engin);
 
