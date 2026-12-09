@@ -5,11 +5,16 @@
 #   https://github.com/Joe-hp30/Ecobots/releases/latest/download/EcoBots_Windows.zip
 # La version Windows est publiée dès qu'elle est prête ; la version Mac s'ajoute ensuite
 # (les machines Mac de GitHub sont parfois longues à se libérer).
+# ATTENTION : si un test échoue, rien n'est publié et le lien garde l'ancienne version.
+# C'est pour ça que chaque Pull Request est aussi compilée et testée : on voit le problème
+# (croix rouge sur la Pull Request) AVANT de fusionner.
 
 name: Compilation
 
 on:
   push:
+    branches: [main]
+  pull_request:        # chaque Pull Request est compilée et testée AVANT d'être fusionnée
     branches: [main]
   workflow_dispatch:   # bouton « Run workflow » dans l'onglet Actions
 
@@ -17,8 +22,9 @@ permissions:
   contents: write      # nécessaire pour publier la page de téléchargement
 
 # Si deux push arrivent coup sur coup, seule la compilation du plus récent va au bout
+# (une Pull Request a son propre groupe : elle n'annule pas la compilation de main)
 concurrency:
-  group: compilation
+  group: compilation-${{ github.event.pull_request.number || 'main' }}
   cancel-in-progress: true
 
 jobs:
@@ -67,6 +73,7 @@ jobs:
 
   publier-windows:
     needs: windows
+    if: github.event_name != 'pull_request'   # on ne publie que ce qui est sur main
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -98,6 +105,7 @@ jobs:
 
   publier-macos:
     needs: [macos, publier-windows]
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
