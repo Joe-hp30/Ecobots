@@ -16,12 +16,18 @@
  * Une vérification à chaque tick le renvoie à la station s'il a dépensé plus que prévu
  * (le robot consomme plus quand il ramasse un déchet en chemin) : en mode auto, plus de panne.
  *
+ * Renforts : en mode auto, quand la pollution dépasse 50 %, un 2e drone et un 2e robot sortent du
+ * garage (la station la plus proche de la maison du technicien) ; les deux drones se répartissent
+ * la réserve et les deux robots ne visent jamais le même déchet. Sous 50 %, ou si on coupe le
+ * mode auto, les renforts vident leur benne, rentrent au garage et y sont rangés.
+ *
  * Le joueur garde la main : après une flèche ou un clic, le pilote laisse cet engin tranquille
  * pendant DUREE_REPRISE_EN_MAIN (5 s). Aux flèches, on peut donc aller jusqu'à la panne ;
  * le technicien viendra le chercher.
  */
 
 #include <stdlib.h>
+#include <string.h>
 #include "simulation.h"
 
 #define MARGE_DRONE      4      /* % gardés en réserve sur chaque trajet du drone */
@@ -31,6 +37,7 @@
 #define POIDS_DISTANCE  25      /* chaque case de trajet "coûte" 25 ticks (2,5 s) d'ancienneté */
 #define POIDS_BENNE      5      /* chaque déchet dans la benne "rapproche" les centres de 5 cases */
 #define URGENCE_MAX     30      /* un vieux déchet "rapproche" jusqu'à 30 cases */
+#define ECART_DRONES    10      /* deux drones évitent de scanner à moins de 10 cases l'un de l'autre */
 
 /* ---------- Activer / couper ---------- */
 
@@ -58,7 +65,7 @@ static int conso_robot(int charge)
 
 static int marge(const t_simulation *sim, const t_engin *engin)
 {
-    if (engin == &sim->drone) {
+    if (est_un_drone(sim, engin)) {
         return MARGE_DRONE;
     }
     return MARGE_ROBOT;
@@ -167,7 +174,7 @@ static int conso_apres_arrivee(const t_simulation *sim, const t_engin *engin)
     int charge;
     t_case but = sim->grille[engin->destination.lig][engin->destination.col];
 
-    if (engin == &sim->drone) {
+    if (est_un_drone(sim, engin)) {
         return CONSO_DRONE;
     }
     charge = charge_totale(engin);
@@ -227,17 +234,30 @@ static int anciennete_zone(const t_simulation *sim, int lig, int col)
     return somme / n;
 }
 
-static void piloter_drone(t_simulation *sim, int dist_station[NB_LIGNES][NB_COLONNES])
+/* Là où va l'autre drone (ou là où il est) : pour que les deux drones ne scannent pas la même zone */
+static t_position but_de(const t_engin *e)
 {
-    t_engin *d = &sim->drone;
+    if (e->a_destination) {
+        return e->destination;
+    }
+    return e->pos;
+}
+
+/* d : le drone à piloter ; autre : l'autre drone (NULL s'il n'est pas sur la carte) */
+static void piloter_drone(t_simulation *sim, t_engin *d, const t_engin *autre,
+                          int dist_station[NB_LIGNES][NB_COLONNES])
+{
     int d_engin[NB_LIGNES][NB_COLONNES];
-    int l, c, score, meilleur = -1000000;
-    t_position cible = d->pos;
+    int l, c, score, meilleur = -1000000, ecart;
+    t_position cible = d->pos, but_autre = d->pos;
 
     if (d->etat != OPERATIONNEL || d->a_destination || d->reprise_en_main > 0) {
         return;   /* occupé, ou le joueur vient de le piloter lui-même */
     }
     calculer_distances(sim, d->pos, 0, d_engin);   /* distance entre le drone et chaque case */
+    if (autre != NULL) {
+        but_autre = but_de(autre);
+    }
 
     /* La zone la plus intéressante : la plus ancienne, moins 2,5 s par case de trajet */
     for (l = 0; l < NB_LIGNES; l++) {
@@ -247,6 +267,12 @@ static void piloter_drone(t_simulation *sim, int dist_station[NB_LIGNES][NB_COLO
                 continue;
             }
             score = anciennete_zone(sim, l, c) - POIDS_DISTANCE * d_engin[l][c] + rand() % 20;
+            if (autre != NULL) {   /* zone déjà prise par l'autre drone : beaucoup moins intéressante */
+                ecart = abs(l - but_autre.lig) + abs(c - but_autre.col);
+                if (ecart < ECART_DRONES) {
+                    score -= (ECART_DRONES - ecart) * 300;
+                }
+            }
             if (score > meilleur) {
                 meilleur = score;
                 cible.lig = l;
@@ -275,9 +301,11 @@ static int urgence(const t_dechet *dechet)
     return age * URGENCE_MAX / DELAI_POLLUTION_DEFINITIVE;
 }
 
-static void piloter_robot(t_simulation *sim, int dist_station[NB_LIGNES][NB_COLONNES])
+/* r : le robot à piloter ; autre : l'autre robot (NULL s'il n'est pas sur la carte).
+ * vider_seulement = 1 : le robot rentre au garage, il ne fait plus que vider sa benne. */
+static void piloter_robot(t_simulation *sim, t_engin *r, const t_engin *autre, int vider_seulement,
+                          int dist_station[NB_LIGNES][NB_COLONNES])
 {
-    t_engin *r = &sim->robot;
     int d_engin[NB_LIGNES][NB_COLONNES];
     int charge = charge_totale(r), conso = conso_robot(charge);
     int i, l, c, score;
@@ -290,11 +318,14 @@ static void piloter_robot(t_simulation *sim, int dist_station[NB_LIGNES][NB_COLO
     calculer_distances(sim, r->pos, 0, d_engin);
 
     /* Le déchet repéré le plus intéressant (s'il reste de la place dans la benne) */
-    if (charge < CAPACITE_ROBOT) {
+    if (charge < CAPACITE_ROBOT && !vider_seulement) {
         for (i = 0; i < sim->nb_dechets; i++) {
             t_position p = sim->dechets[i].pos;
             if (!sim->dechets[i].actif || !sim->dechets[i].detecte || d_engin[p.lig][p.col] <= 0) {
                 continue;
+            }
+            if (autre != NULL && autre->a_destination && meme_position(autre->destination, p)) {
+                continue;   /* l'autre robot y va déjà */
             }
             score = d_engin[p.lig][p.col] - urgence(&sim->dechets[i]) + POIDS_BENNE * charge;
             if (meilleur_dechet < 0 || score < score_dechet) {
@@ -336,23 +367,132 @@ static void piloter_robot(t_simulation *sim, int dist_station[NB_LIGNES][NB_COLO
         return;
     }
     if (r->batterie < BATTERIE_MAX) {
-        aller_a_la_station(sim, r);   /* rien à faire : on se recharge pour être prêt */
+        aller_a_la_station(sim, r);   /* rien de faisable (ou rien à faire) : on se recharge pour être prêt */
+    }
+}
+
+/* ---------- Renforts ---------- */
+
+int nb_renforts_en_service(const t_simulation *sim)
+{
+    if (sim == NULL) {
+        return 0;
+    }
+    return sim->drone_renfort.en_service + sim->robot_renfort.en_service;
+}
+
+/* Un renfort sort du garage, batterie pleine (ou fait demi-tour s'il était en train de rentrer) */
+static void sortir_du_garage(t_simulation *sim, t_engin *e)
+{
+    if (!e->en_service) {
+        memset(e, 0, sizeof(*e));
+        e->pos = sim->garage;
+        e->batterie = BATTERIE_MAX;
+        e->etat = OPERATIONNEL;
+        e->en_service = 1;
+    }
+    e->rentre = 0;
+}
+
+/* Mode auto : au-dessus de SEUIL_RENFORTS (50 %) de pollution, un 2e drone et un 2e robot sortent ;
+ * en dessous (ou si on coupe le mode auto), ils rentrent au garage. */
+static void gerer_renforts(t_simulation *sim)
+{
+    int p = pollution_pourcent(sim);
+
+    if (sim->mode_auto && p > SEUIL_RENFORTS && !sim->renforts_appeles) {
+        sim->renforts_appeles = 1;
+        sim->stats.nb_appels_renforts++;
+        sortir_du_garage(sim, &sim->drone_renfort);
+        sortir_du_garage(sim, &sim->robot_renfort);
+        ecrire_message(sim, "Pollution au-dessus de 50 % : un 2e drone et un 2e robot viennent aider !");
+        signaler(sim, EVT_RENFORTS_ARRIVENT);
+    } else if (sim->renforts_appeles && (!sim->mode_auto || p < SEUIL_RENFORTS)) {
+        sim->renforts_appeles = 0;
+        sim->drone_renfort.rentre = sim->drone_renfort.en_service;
+        sim->robot_renfort.rentre = sim->robot_renfort.en_service;
+        ecrire_message(sim, "La reserve va mieux : les renforts rentrent au garage.");
+        signaler(sim, EVT_RENFORTS_RENTRENT);
+    }
+}
+
+/* Un renfort qui rentre : le robot vide d'abord sa benne, puis chacun rejoint le garage,
+ * où il est rangé (il disparaît de la carte). */
+static void rentrer_au_garage(t_simulation *sim, t_engin *e, int dist_station[NB_LIGNES][NB_COLONNES])
+{
+    int d_engin[NB_LIGNES][NB_COLONNES];
+
+    if (e->etat == EN_PANNE || e->etat == TRANSPORTE) {
+        return;   /* le technicien s'en occupe d'abord */
+    }
+    if (meme_position(e->pos, sim->garage) && charge_totale(e) == 0) {
+        e->en_service = 0;   /* rangé */
+        e->rentre = 0;
+        e->a_destination = 0;
+        return;
+    }
+    if (e->etat != OPERATIONNEL || e->a_destination) {
+        return;
+    }
+    if (!est_un_drone(sim, e) && charge_totale(e) > 0) {
+        piloter_robot(sim, e, NULL, 1, dist_station);   /* vider la benne d'abord */
+        return;
+    }
+    calculer_distances(sim, e->pos, 0, d_engin);
+    if (!aller_ou_recharger(sim, e, sim->garage, consommation_deplacement(sim, e), CONSO_DRONE, d_engin,
+                            dist_station)) {
+        aller_a_la_station(sim, e);
     }
 }
 
 /* ---------- À chaque tick ---------- */
 
+/* L'autre engin du même genre, s'il est sur la carte (pour se répartir le travail) */
+static const t_engin *autre_si_en_service(const t_engin *e)
+{
+    if (e->en_service && !e->rentre) {
+        return e;
+    }
+    return NULL;
+}
+
 void piloter_automatiquement(t_simulation *sim)
 {
     int dist_station[NB_LIGNES][NB_COLONNES];
+    t_engin *drone2 = &sim->drone_renfort, *robot2 = &sim->robot_renfort;
 
-    if (sim == NULL || !sim->en_cours || !sim->mode_auto) {
+    if (sim == NULL || !sim->en_cours) {
         return;
     }
+    gerer_renforts(sim);
+    if (!sim->mode_auto && !drone2->en_service && !robot2->en_service) {
+        return;   /* ni mode auto, ni renforts sur la carte : rien à piloter */
+    }
     distances_aux_stations(sim, dist_station);
-    verifier_batterie(sim, &sim->drone, dist_station);
-    verifier_batterie(sim, &sim->robot, dist_station);
 
-    piloter_drone(sim, dist_station);
-    piloter_robot(sim, dist_station);
+    /* Le drone et le robot du joueur, en mode auto seulement */
+    if (sim->mode_auto) {
+        verifier_batterie(sim, &sim->drone, dist_station);
+        verifier_batterie(sim, &sim->robot, dist_station);
+        piloter_drone(sim, &sim->drone, autre_si_en_service(drone2), dist_station);
+        piloter_robot(sim, &sim->robot, autre_si_en_service(robot2), 0, dist_station);
+    }
+
+    /* Les renforts se pilotent toujours seuls */
+    if (drone2->en_service) {
+        verifier_batterie(sim, drone2, dist_station);
+        if (drone2->rentre) {
+            rentrer_au_garage(sim, drone2, dist_station);
+        } else {
+            piloter_drone(sim, drone2, &sim->drone, dist_station);
+        }
+    }
+    if (robot2->en_service) {
+        verifier_batterie(sim, robot2, dist_station);
+        if (robot2->rentre) {
+            rentrer_au_garage(sim, robot2, dist_station);
+        } else {
+            piloter_robot(sim, robot2, &sim->robot, 0, dist_station);
+        }
+    }
 }

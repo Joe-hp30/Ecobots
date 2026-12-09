@@ -102,6 +102,8 @@ void afficher_regles(void)
     printf("  Sur une station (+), un engin remonte a 100 %% : %d secondes s'il est vide,\n"
            "  moins s'il lui reste de la batterie (a 50 %% : moitie moins).\n",
            DUREE_RECHARGE / TICKS_PAR_SECONDE);
+    printf("- Mode auto (A) : si la pollution depasse %d %%, un 2e drone (d) et un 2e robot (r) viennent\n"
+           "  aider ; ils rentrent au garage quand elle redescend.\n", SEUIL_RENFORTS);
     printf("- Batterie vide = panne. Le technicien (@) sort de sa maison (H), va chercher l'engin,\n");
     printf("  le porte jusqu'a la station la plus proche, puis rentre chez lui.\n");
     printf("- Pollution : un dechet au sol depuis %d s pollue (10 %% chacun). S'il y reste %d minutes,\n",
@@ -179,6 +181,10 @@ static void afficher_case(const t_simulation *sim, int lig, int col)
         symbole(couleur_engin(&sim->drone, C_DRONE), 'D');
     } else if (est_ici(sim->robot.pos, lig, col)) {
         symbole(couleur_engin(&sim->robot, C_ROBOT), 'R');
+    } else if (sim->drone_renfort.en_service && est_ici(sim->drone_renfort.pos, lig, col)) {
+        symbole(couleur_engin(&sim->drone_renfort, C_DRONE), 'd');   /* renforts : en minuscules */
+    } else if (sim->robot_renfort.en_service && est_ici(sim->robot_renfort.pos, lig, col)) {
+        symbole(couleur_engin(&sim->robot_renfort, C_ROBOT), 'r');
     } else if (pilote->a_destination && est_ici(pilote->destination, lig, col)) {
         symbole(C_DESTINATION, 'x');
     } else if (dechet_visible) {
@@ -241,11 +247,7 @@ static void afficher_etat_engin(const t_engin *engin)
 static void afficher_etat_technicien(const t_simulation *sim)
 {
     const t_technicien *tech = &sim->technicien;
-    const char *engin = "robot";
-
-    if (tech->cible == DRONE) {
-        engin = "drone";
-    }
+    const char *engin = nom_engin(sim, engin_de_type((t_simulation *) sim, tech->cible));
 
     switch (tech->etat) {
         case A_LA_MAISON:
@@ -288,6 +290,15 @@ static void afficher_ligne_panneau(const t_simulation *sim, int ligne)
         case 2:  printf("Drone  "); afficher_etat_engin(&sim->drone); break;
         case 3:  printf("Robot  "); afficher_etat_engin(&sim->robot); break;
         case 4:  printf("Technicien : "); afficher_etat_technicien(sim); break;
+        case 5:
+            if (nb_renforts_en_service(sim) > 0) {
+                printf("Renforts : d %d %%  r %d %% (%d/%d)%s", sim->drone_renfort.batterie,
+                       sim->robot_renfort.batterie, charge_totale(&sim->robot_renfort), CAPACITE_ROBOT,
+                       sim->renforts_appeles ? "" : " (rentrent)");
+            } else {
+                printf("Renforts : au garage (mode auto, pollution > %d %%)", SEUIL_RENFORTS);
+            }
+            break;
         case 6:
             printf("Robot porte : %sp%s %d  %sv%s %d  %sm%s %d   (%d/%d)",
                    C_DECHET[PLASTIQUE], DEFAUT, sim->robot.charge[PLASTIQUE],

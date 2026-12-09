@@ -61,6 +61,27 @@ static void init_engin(t_engin *engin, t_position depart)
     engin->pos = depart;
     engin->batterie = BATTERIE_MAX;
     engin->etat = OPERATIONNEL;
+    engin->en_service = 1;
+}
+
+/* Garage des renforts : la station la plus proche de la maison du technicien */
+static t_position trouver_garage(const t_simulation *sim)
+{
+    int dist[NB_LIGNES][NB_COLONNES];
+    int l, c, meilleure = -1;
+    t_position garage = sim->drone.pos;
+
+    calculer_distances(sim, sim->technicien.maison, 1, dist);
+    for (l = 0; l < NB_LIGNES; l++) {
+        for (c = 0; c < NB_COLONNES; c++) {
+            if (sim->grille[l][c] == STATION && dist[l][c] >= 0 && (meilleure < 0 || dist[l][c] < meilleure)) {
+                meilleure = dist[l][c];
+                garage.lig = l;
+                garage.col = c;
+            }
+        }
+    }
+    return garage;
 }
 
 /* Une fois la grille remplie : engins sur le premier centre de tri trouvé, technicien chez lui,
@@ -85,6 +106,11 @@ static void demarrer_partie(t_simulation *sim)
     }
     init_engin(&sim->drone, depart);
     init_engin(&sim->robot, depart);
+    sim->garage = trouver_garage(sim);
+    init_engin(&sim->drone_renfort, sim->garage);   /* rangés au garage : pas sur la carte */
+    init_engin(&sim->robot_renfort, sim->garage);
+    sim->drone_renfort.en_service = 0;
+    sim->robot_renfort.en_service = 0;
     sim->technicien.pos = sim->technicien.maison;
     sim->technicien.etat = A_LA_MAISON;
     sim->engin_actif = DRONE;
@@ -326,15 +352,28 @@ t_engin *engin_pilote(t_simulation *sim)
 
 t_engin *engin_de_type(t_simulation *sim, t_type_engin type)
 {
-    if (type == DRONE) {
-        return &sim->drone;
+    switch (type) {
+        case DRONE:         return &sim->drone;
+        case DRONE_RENFORT: return &sim->drone_renfort;
+        case ROBOT_RENFORT: return &sim->robot_renfort;
+        default:            return &sim->robot;
     }
-    return &sim->robot;
+}
+
+int est_un_drone(const t_simulation *sim, const t_engin *engin)
+{
+    return sim != NULL && (engin == &sim->drone || engin == &sim->drone_renfort);
 }
 
 const char *nom_engin(const t_simulation *sim, const t_engin *engin)
 {
-    if (sim != NULL && engin == &sim->drone) {
+    if (sim != NULL && engin == &sim->drone_renfort) {
+        return "drone de renfort";
+    }
+    if (sim != NULL && engin == &sim->robot_renfort) {
+        return "robot de renfort";
+    }
+    if (est_un_drone(sim, engin)) {
         return "drone";
     }
     return "robot";
@@ -462,7 +501,7 @@ int consommation_deplacement(const t_simulation *sim, const t_engin *engin)
     if (sim == NULL || engin == NULL) {
         return 0;
     }
-    if (engin == &sim->drone) {
+    if (est_un_drone(sim, engin)) {
         return CONSO_DRONE;
     }
     return CONSO_ROBOT_VIDE + CONSO_ROBOT_PAR_DECHET * charge_totale(engin);
@@ -533,10 +572,10 @@ static void arriver_sur_case(t_simulation *sim, t_engin *engin, int conso)
         engin->batterie = 0;
     }
 
-    if (engin == &sim->drone) {
-        detecter_dechets(sim);
-    } else if (!deposer_dechets(sim)) {
-        ramasser_dechet(sim);
+    if (est_un_drone(sim, engin)) {
+        detecter_dechets_engin(sim, engin);
+    } else if (!deposer_dechets_engin(sim, engin)) {
+        ramasser_dechet_engin(sim, engin);
     }
 
     if (sim->grille[engin->pos.lig][engin->pos.col] == STATION && engin->batterie < BATTERIE_MAX) {
@@ -653,16 +692,17 @@ static void mettre_a_jour_engin(t_simulation *sim, t_engin *engin)
     }
 }
 
-/* Renvoie 1 et remplit "cible" si un engin attend le technicien */
+/* Renvoie 1 et remplit "cible" si un engin (en service) attend le technicien */
 static int engin_en_attente(t_simulation *sim, t_type_engin *cible)
 {
-    if (sim->drone.etat == EN_PANNE) {
-        *cible = DRONE;
-        return 1;
-    }
-    if (sim->robot.etat == EN_PANNE) {
-        *cible = ROBOT;
-        return 1;
+    int t;
+
+    for (t = 0; t < NB_ENGINS; t++) {
+        t_engin *e = engin_de_type(sim, (t_type_engin) t);
+        if (e->en_service && e->etat == EN_PANNE) {
+            *cible = (t_type_engin) t;
+            return 1;
+        }
     }
     return 0;
 }
@@ -769,6 +809,8 @@ void distances_aux_stations(const t_simulation *sim, int dist[NB_LIGNES][NB_COLO
 
 void avancer_temps(t_simulation *sim)
 {
+    int t;
+
     if (sim == NULL || !sim->en_cours) {
         return;
     }
@@ -778,11 +820,13 @@ void avancer_temps(t_simulation *sim)
     if (sim->robot.reprise_en_main > 0) {
         sim->robot.reprise_en_main--;
     }
-    if (sim->mode_auto) {
-        piloter_automatiquement(sim);
+    piloter_automatiquement(sim);   /* mode auto, et renforts (qui se pilotent toujours seuls) */
+    for (t = 0; t < NB_ENGINS; t++) {
+        t_engin *e = engin_de_type(sim, (t_type_engin) t);
+        if (e->en_service) {
+            mettre_a_jour_engin(sim, e);
+        }
     }
-    mettre_a_jour_engin(sim, &sim->drone);
-    mettre_a_jour_engin(sim, &sim->robot);
     mettre_a_jour_technicien(sim);
     faire_apparaitre_dechet(sim);
     mettre_a_jour_pollution(sim);

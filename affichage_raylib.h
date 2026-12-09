@@ -16,11 +16,13 @@
 
 /* Dimensions de la fenêtre virtuelle */
 #define TAILLE_CASE      32
-#define HAUT_BANDEAU     64                              /* bandeau du haut (titre, temps) */
+#define HAUT_BANDEAU     48                              /* bandeau du haut (titre, temps), fin */
 #define LARGEUR_GRILLE   (NB_COLONNES * TAILLE_CASE)
 #define HAUTEUR_GRILLE   (NB_LIGNES * TAILLE_CASE)
-#define LARGEUR_PANNEAU  360                             /* panneau d'infos, à droite */
-#define LARGEUR_FENETRE  (LARGEUR_GRILLE + LARGEUR_PANNEAU)
+#define LARGEUR_PANNEAU  360                             /* panneau d'infos, à droite (largeur de dessin)... */
+#define ECHELLE_PANNEAU  0.85f                           /* ...affiché à 85 % : plus de place pour la carte */
+#define LARGEUR_PANNEAU_ECRAN ((int) (LARGEUR_PANNEAU * ECHELLE_PANNEAU))
+#define LARGEUR_FENETRE  (LARGEUR_GRILLE + LARGEUR_PANNEAU_ECRAN)
 #define HAUTEUR_FENETRE  (HAUT_BANDEAU + HAUTEUR_GRILLE)
 
 /* À appeler une fois après InitWindow (charge la police), et avant CloseWindow */

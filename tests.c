@@ -163,6 +163,78 @@ static void test_fleches_batterie_faible(void)
     VERIFIER(sim.drone.a_destination, "F5  5 s plus tard, le pilote auto reprend l'engin");
 }
 
+static void test_renforts(void)
+{
+    t_simulation sim;
+    int t, detecte_par_renfort = 0, ramasse_par_renfort = 0, evts = 0, range = 0, graine, pannes = 0, appels = 0;
+
+    printf("Renforts en mode auto (pollution au-dessus de 50 %%)\n");
+    init_test(&sim);
+    VERIFIER(!sim.drone_renfort.en_service && !sim.robot_renfort.en_service, "S1  au depart, les renforts sont au garage");
+    sim.pollution = 600;
+    attendre_ticks(&sim, 5);
+    VERIFIER(nb_renforts_en_service(&sim) == 0, "S2  sans le mode auto, pas de renforts");
+
+    appliquer_commande(&sim, MODE_AUTO);
+    lire_evenements(&sim);
+    avancer_temps(&sim);
+    evts = lire_evenements(&sim);
+    VERIFIER(sim.drone_renfort.en_service && sim.robot_renfort.en_service && (evts & EVT_RENFORTS_ARRIVENT)
+             && abs(sim.drone_renfort.pos.lig - sim.garage.lig) + abs(sim.drone_renfort.pos.col - sim.garage.col) <= 1
+             && sim.grille[sim.garage.lig][sim.garage.col] == STATION,
+             "S3  mode auto et pollution > 50 % : un 2e drone et un 2e robot sortent du garage");
+
+    /* le drone de renfort detecte, le robot de renfort ramasse */
+    ajouter_dechet(&sim, 5, 10, PLASTIQUE);
+    placer(&sim.drone_renfort, 4, 9);
+    detecte_par_renfort = detecter_dechets_engin(&sim, &sim.drone_renfort);
+    placer(&sim.robot_renfort, 5, 10);
+    ramasse_par_renfort = ramasser_dechet_engin(&sim, &sim.robot_renfort);
+    VERIFIER(detecte_par_renfort == 1 && ramasse_par_renfort == 1 && sim.robot_renfort.charge[PLASTIQUE] == 1,
+             "S4  le drone de renfort detecte, le robot de renfort ramasse");
+
+    /* la pollution redescend : ils vident leur benne, rentrent et sont ranges */
+    sim.pollution = 300;
+    sim.pollution_definitive = 0;
+    for (t = 0; t < 3 * 60 * TICKS_PAR_SECONDE && !range; t++) {
+        avancer_temps(&sim);
+        evts = evts | lire_evenements(&sim);
+        sim.pollution = 300;
+        range = nb_renforts_en_service(&sim) == 0;
+    }
+    VERIFIER(range && (evts & EVT_RENFORTS_RENTRENT) && sim.stats.nb_collectes[PLASTIQUE] >= 1,
+             "S5  pollution < 50 % : ils vident leur benne, rentrent au garage et sont ranges");
+
+    /* couper le mode auto les fait rentrer aussi */
+    init_test(&sim);
+    sim.prochaine_apparition = 100000;
+    appliquer_commande(&sim, MODE_AUTO);
+    sim.pollution = 600;
+    attendre_ticks(&sim, 30);
+    appliquer_commande(&sim, MODE_AUTO);
+    range = 0;
+    for (t = 0; t < 3 * 60 * TICKS_PAR_SECONDE && !range; t++) {
+        avancer_temps(&sim);
+        range = nb_renforts_en_service(&sim) == 0;
+    }
+    VERIFIER(range, "S6  mode auto coupe : les renforts rentrent au garage");
+
+    for (graine = 1; graine <= 10; graine++) {   /* 10 parties : renforts appeles, toujours sans panne */
+        srand((unsigned int) graine);
+        init_simulation_aleatoire(&sim);
+        appliquer_commande(&sim, MODE_AUTO);
+        for (t = 0; t < 6000; t++) {
+            if (t == 1000) {
+                sim.pollution = 700;   /* on force la sortie des renforts */
+            }
+            avancer_temps(&sim);
+        }
+        pannes += sim.stats.nb_pannes;
+        appels += sim.stats.nb_appels_renforts;
+    }
+    VERIFIER(appels >= 10 && pannes == 0, "S7  10 parties avec renforts : aucune panne");
+}
+
 static void test_evenements(void)
 {
     t_simulation sim;
@@ -683,6 +755,7 @@ int main(void)
     test_technicien();
     test_commandes();
     test_fleches_batterie_faible();
+    test_renforts();
     test_evenements();
     printf("\n%d test(s) reussi(s), %d echec(s)\n", nb_reussis, nb_echecs);
     return nb_echecs == 0 ? 0 : 1;

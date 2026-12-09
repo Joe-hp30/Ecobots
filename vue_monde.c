@@ -654,7 +654,7 @@ void dessiner_vue_monde(const t_simulation *sim, int souris_x, int souris_y)
     Rectangle z = zone_carte();
     Rectangle vue = rect(0, 0, NB_COLONNES * TC, NB_LIGNES * TC);   /* toute la carte est visible */
     Camera2D cm;
-    t_suivi *sd, *sr, *st = NULL;
+    t_suivi *sd, *sr, *st = NULL, *sd2 = NULL, *sr2 = NULL;
     t_position survol;
     int l0, l1, c0, c1, n = 0, i, l, c;
 
@@ -662,6 +662,16 @@ void dessiner_vue_monde(const t_simulation *sim, int souris_x, int souris_y)
     preparer_monde(sim);
     sd = suivre(SUIVI_DRONE, sim->drone.pos);
     sr = suivre(SUIVI_ROBOT, sim->robot.pos);
+    if (sim->drone_renfort.en_service) {
+        sd2 = suivre(SUIVI_DRONE2, sim->drone_renfort.pos);
+    } else {
+        suivis[SUIVI_DRONE2].connu = 0;
+    }
+    if (sim->robot_renfort.en_service) {
+        sr2 = suivre(SUIVI_ROBOT2, sim->robot_renfort.pos);
+    } else {
+        suivis[SUIVI_ROBOT2].connu = 0;
+    }
     if (sim->technicien.etat != A_LA_MAISON) {
         st = suivre(SUIVI_TECH, sim->technicien.pos);
     } else {
@@ -742,6 +752,7 @@ void dessiner_vue_monde(const t_simulation *sim, int souris_x, int souris_y)
         }
     }
     if (sim->robot.etat != TRANSPORTE) ajouter_dessin(&n, sr->p.y + 9, O_ROBOT, 0, 0);
+    if (sr2 != NULL && sim->robot_renfort.etat != TRANSPORTE) ajouter_dessin(&n, sr2->p.y + 9, O_ROBOT, 1, 0);
     if (st != NULL) ajouter_dessin(&n, st->p.y + 7, O_TECHNICIEN, 0, 0);
     trier_dessins(n);
 
@@ -767,27 +778,35 @@ void dessiner_vue_monde(const t_simulation *sim, int souris_x, int souris_y)
                 icone_dechet(p, w->type, 1.0f);
                 break;
             }
-            case O_ROBOT: {
-                Color coul = couleur_si(sim->robot.etat == EN_PANNE, C_EN_PANNE, C_ROBOT);
-                ombre_douce(sr->p.x + 4, sr->p.y + 9, 13, 4.5f);
-                dessiner_etat(&sim->robot, sr->p, 0);
-                if (sim->engin_actif == ROBOT && sim->robot.etat == OPERATIONNEL) coins_selection(sr->p);
-                icone_robot_sens(sr->p, coul, 1.0f, sim->robot.charge, sr->sens);
+            case O_ROBOT: {   /* a = 0 : robot du joueur ; a = 1 : robot de renfort */
+                const t_engin *r = d->a == 0 ? &sim->robot : &sim->robot_renfort;
+                const t_suivi *s = d->a == 0 ? sr : sr2;
+                Color coul = couleur_si(r->etat == EN_PANNE, C_EN_PANNE, couleur_si(d->a == 0, C_ROBOT, C_ROBOT_RENFORT));
+                ombre_douce(s->p.x + 4, s->p.y + 9, 13, 4.5f);
+                dessiner_etat(r, s->p, 0);
+                if (d->a == 0 && sim->engin_actif == ROBOT && r->etat == OPERATIONNEL) coins_selection(s->p);
+                icone_robot_sens(s->p, coul, 1.0f, r->charge, s->sens);
                 break;
             }
             case O_TECHNICIEN:
                 ombre_douce(st->p.x + 3, st->p.y + 12, 6, 2.5f);
                 if (sim->technicien.etat == RAMENE) {
                     Vector2 e = {st->p.x, st->p.y - 18};
-                    if (sim->technicien.cible == DRONE) drone_monde(point(e.x, e.y + 4), C_EN_PANNE, 0, 0);
-                    else icone_robot(e, C_EN_PANNE, 0.75f, sim->robot.charge);
+                    const t_engin *porte = engin_de_type((t_simulation *) sim, sim->technicien.cible);
+                    if (est_un_drone(sim, porte)) drone_monde(point(e.x, e.y + 4), C_EN_PANNE, 0, 0);
+                    else icone_robot(e, C_EN_PANNE, 0.75f, porte->charge);
                 }
                 icone_technicien(st->p, 1.0f, 1);
                 break;
         }
     }
 
-    /* le drone vole au-dessus de tout */
+    /* les drones volent au-dessus de tout */
+    if (sd2 != NULL && sim->drone_renfort.etat != TRANSPORTE) {
+        const t_engin *d2 = &sim->drone_renfort;
+        dessiner_etat(d2, sd2->p, 0);
+        drone_monde(sd2->p, couleur_si(d2->etat == EN_PANNE, C_EN_PANNE, C_DRONE_RENFORT), sd2->cap, d2->etat == OPERATIONNEL);
+    }
     if (sim->drone.etat != TRANSPORTE) {
         dessiner_etat(&sim->drone, sd->p, 0);
         if (sim->engin_actif == DRONE && sim->drone.etat == OPERATIONNEL) {

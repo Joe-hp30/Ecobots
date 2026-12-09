@@ -103,10 +103,11 @@ Color plus_sombre(Color c, float k)
 
 Camera2D camera = {{0.0f, 0.0f}, {0.0f, 0.0f}, 0.0f, 1.0f};
 
-/* La largeur virtuelle est fixe. Si l'écran est plus haut que la fenêtre virtuelle, on garde toute
- * la largeur et c'est le bandeau du haut qui grandit pour combler : plus de bordure.
- * (Au-delà de BANDEAU_MAX, sur un écran très haut, il reste de petites bandes en haut et en bas.) */
-#define BANDEAU_MAX 130
+/* La fenêtre virtuelle (bandeau + carte + panneau) est agrandie le plus possible sans être déformée.
+ * Si l'écran est plus haut qu'elle, on garde toute la largeur : le bandeau grandit un peu (jusqu'à
+ * BANDEAU_MAX) et ce qui reste fait une bande en bas de l'écran, pas en haut.
+ * Si l'écran est plus large, on garde toute la hauteur et il reste de petites bandes sur les côtés. */
+#define BANDEAU_MAX 60
 float bandeau = HAUT_BANDEAU;                /* hauteur réelle du bandeau */
 float hauteur_virtuelle = HAUTEUR_FENETRE;   /* bandeau + carte */
 
@@ -125,8 +126,7 @@ void commencer_dessin(void)
         if (bandeau > BANDEAU_MAX) {
             bandeau = BANDEAU_MAX;
         }
-        hauteur_virtuelle = bandeau + HAUTEUR_GRILLE;
-        camera.offset.y = (sh - hauteur_virtuelle * zx) / 2.0f;
+        hauteur_virtuelle = sh / zx;   /* tout l'écran : la bande du bas fait partie de la fenêtre */
     } else {                    /* écran plus large : toute la hauteur, petites bandes sur les côtés */
         camera.zoom = zy;
         bandeau = HAUT_BANDEAU;
