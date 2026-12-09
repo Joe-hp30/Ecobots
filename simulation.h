@@ -1,9 +1,16 @@
 /*
  * simulation.h — Moteur de la simulation EcoBots
  *
- * Ce module contient TOUTES les données et TOUTES les règles de la simulation.
+ * Le moteur contient TOUTES les données et TOUTES les règles de la simulation.
  * Il ne fait AUCUN affichage (pas de printf) et AUCUNE saisie clavier (pas de getch) :
- * on peut changer l'IHM (console, raylib...) sans modifier ce module.
+ * on peut changer l'IHM (console, raylib...) sans le modifier.
+ *
+ * Il est réparti en quatre fichiers qui partagent cet en-tête :
+ *   simulation.c   cœur : initialisation, cases, plus courts chemins, engins, batteries,
+ *                  commandes, technicien, avancer_temps()
+ *   dechets.c      déchets (apparition, détection, ramassage, tri) et pollution
+ *   pilote_auto.c  mode automatique (le drone et le robot se pilotent seuls)
+ *   carte.c        réserve fixe, réserve aléatoire (extension E1) et vérification des proportions
  *
  * La simulation avance en temps réel par petits pas appelés "ticks" :
  * le programme principal appelle avancer_temps() TICKS_PAR_SECONDE fois par seconde.
@@ -16,23 +23,31 @@
 
 #define NB_LIGNES            26   /* hauteur de la grille */
 #define NB_COLONNES          40   /* largeur de la grille */
-#define MAX_DECHETS          80   /* nombre max de déchets en même temps */
-#define MAX_ESSAIS_CASE     100   /* essais max pour trouver une case libre au hasard */
 #define TAILLE_MESSAGE      100   /* taille du message affiché par l'IHM */
 
 #define TICKS_PAR_SECONDE    10   /* un tick = 0,1 seconde */
-#define PROBA_APPARITION     15   /* chance (pour mille) qu'un déchet apparaisse à chaque tick, en régime normal */
-#define PROBA_RATTRAPAGE     80   /* chance (pour mille) quand il y a peu de déchets au sol (début de partie) */
-#define MIN_DECHETS_AU_SOL    4   /* en dessous : les déchets apparaissent vite (PROBA_RATTRAPAGE) */
-#define MAX_DECHETS_AU_SOL   12   /* au-dessus : plus aucun déchet n'apparaît */
-#define ECART_ENTRE_DECHETS   2   /* un nouveau déchet apparaît à au moins 3 cases des autres (si possible) */
-#define DELAI_POLLUTION     (20 * TICKS_PAR_SECONDE)  /* un déchet au sol depuis 20 s commence à polluer */
-#define POLLUTION_MAX       1000  /* 100 %, compté en pour mille */
-#define POLLUTION_PAR_DECHET 100  /* chaque déchet qui pollue "vaut" 10 % de pollution */
-#define TICKS_MONTEE          3   /* la pollution monte de 0,1 % tous les 3 ticks vers ce total... */
-#define TICKS_DESCENTE        2   /* ...et redescend de 0,1 % tous les 2 ticks quand on ramasse */
 #define TICKS_PAR_CASE_ENGIN  2   /* en trajet automatique, un engin avance de 5 cases par seconde */
 #define TICKS_PAR_CASE_PIETON 3   /* le technicien marche un peu moins vite */
+
+/* ---------- Constantes : déchets ---------- */
+
+#define MAX_DECHETS          80   /* taille du tableau des déchets */
+#define MAX_ESSAIS_CASE     100   /* essais max pour trouver une case libre au hasard */
+#define NB_DECHETS_DEPART     4   /* déchets déjà présents (cachés) au début de la partie */
+#define MAX_DECHETS_AU_SOL   10   /* au-delà : plus aucun déchet n'apparaît */
+#define DELAI_APPARITION    (10 * TICKS_PAR_SECONDE)  /* délai moyen entre deux déchets, réserve propre... */
+#define DELAI_PAR_DECHET    (1 * TICKS_PAR_SECONDE)   /* ...plus 1 s par déchet déjà au sol */
+#define ECART_ENTRE_DECHETS   2   /* un nouveau déchet apparaît à au moins 3 cases des autres (si possible) */
+
+/* ---------- Constantes : pollution (comptée en pour mille : 1000 = 100 %) ---------- */
+
+#define POLLUTION_MAX              1000
+#define DELAI_POLLUTION            (30 * TICKS_PAR_SECONDE)   /* au sol depuis 30 s : le déchet pollue */
+#define POLLUTION_PAR_DECHET        100   /* chaque déchet qui pollue "vaut" 10 % */
+#define DELAI_POLLUTION_DEFINITIVE (120 * TICKS_PAR_SECONDE)  /* au sol depuis 2 min : dégât définitif */
+#define POLLUTION_DEFINITIVE_PAR_DECHET 50   /* +5 % qui ne redescendront jamais */
+#define TICKS_MONTEE                  3   /* la pollution monte de 0,1 % tous les 3 ticks... */
+#define TICKS_DESCENTE                2   /* ...et redescend de 0,1 % tous les 2 ticks quand on ramasse */
 
 /* ---------- Constantes : engins et batteries (en %) ---------- */
 
@@ -44,6 +59,11 @@
 #define DUREE_RECHARGE         (5 * TICKS_PAR_SECONDE)   /* recharge complète (0 -> 100 %) : 5 secondes ;
                                                             plus courte si la batterie n'est pas vide */
 #define SEUIL_BATTERIE_FAIBLE  20   /* en dessous : alerte "batterie faible" */
+
+/* ---------- Constantes : réserve aléatoire (extension E1, voir carte.c) ---------- */
+
+#define NB_STATIONS              7   /* stations de recharge */
+#define NB_CENTRES_PAR_TYPE      2   /* centres de tri de chaque type */
 
 /* ---------- Types ---------- */
 
@@ -105,6 +125,30 @@ typedef enum {
     RENTRE           /* rentre chez lui */
 } t_etat_technicien;
 
+/* Ce qui vient de se passer, pour que l'IHM puisse jouer un son ou faire un effet.
+ * Chaque événement est un bit : le moteur les accumule dans sim->evenements,
+ * l'IHM les récupère (et les efface) avec lire_evenements(). */
+typedef enum {
+    EVT_DETECTION          = 1 << 0,    /* le drone a repéré un déchet */
+    EVT_RAMASSAGE          = 1 << 1,    /* le robot a ramassé un déchet */
+    EVT_TRI                = 1 << 2,    /* déchets déposés dans le bon centre */
+    EVT_MAUVAIS_CENTRE     = 1 << 3,    /* le robot est sur un centre qui n'accepte rien de sa benne */
+    EVT_ROBOT_PLEIN        = 1 << 4,    /* il passe sur un déchet mais n'a plus de place */
+    EVT_RECHARGE           = 1 << 5,    /* un engin commence à se recharger */
+    EVT_RECHARGE_FINIE     = 1 << 6,
+    EVT_BATTERIE_FAIBLE    = 1 << 7,
+    EVT_PANNE              = 1 << 8,
+    EVT_TECHNICIEN_PART    = 1 << 9,    /* le technicien quitte sa maison */
+    EVT_TECHNICIEN_DEPOSE  = 1 << 10,   /* il a déposé l'engin sur une station */
+    EVT_EN_ROUTE           = 1 << 11,   /* trajet au clic accepté */
+    EVT_REFUS              = 1 << 12,   /* trajet ou déplacement refusé */
+    EVT_CHANGER_ENGIN      = 1 << 13,
+    EVT_AUTO_OUI           = 1 << 14,
+    EVT_AUTO_NON           = 1 << 15,
+    EVT_ALERTE_POLLUTION   = 1 << 16,   /* la pollution passe 50 % ou 80 % */
+    EVT_POLLUTION_DEFINITIVE = 1 << 17  /* un déchet oublié a abîmé la réserve pour de bon */
+} t_evenement;
+
 /* Coordonnées d'une case dans la grille */
 typedef struct {
     int lig;
@@ -115,9 +159,10 @@ typedef struct {
 typedef struct {
     t_position pos;
     t_type_dechet type;
-    int detecte;   /* 1 si le drone l'a repéré, 0 sinon */
-    int actif;     /* 1 s'il est encore au sol, 0 s'il a été ramassé */
-    int age;       /* ticks passés au sol : au-delà de DELAI_POLLUTION, il pollue */
+    int detecte;      /* 1 si le drone l'a repéré, 0 sinon */
+    int actif;        /* 1 s'il est encore au sol, 0 s'il a été ramassé */
+    int age;          /* ticks passés au sol : au-delà de DELAI_POLLUTION, il pollue */
+    int definitif;    /* 1 s'il a déjà causé sa pollution définitive (une seule fois par déchet) */
 } t_dechet;
 
 /* Le drone ou le robot */
@@ -126,7 +171,7 @@ typedef struct {
     int charge[NB_TYPES_DECHETS];  /* robot seulement : déchets transportés, par type */
     int batterie;                  /* en %, de 0 à BATTERIE_MAX */
     t_etat_engin etat;
-    int a_destination;             /* 1 si un trajet automatique est en cours (clic) */
+    int a_destination;             /* 1 si un trajet automatique est en cours (clic ou mode auto) */
     t_position destination;
     int attente_pas;               /* ticks avant le prochain pas automatique */
     int temps_recharge;            /* ticks de recharge restants */
@@ -152,13 +197,16 @@ typedef struct {
     int nb_ticks;
     int nb_pannes;
     int nb_recharges;
+    int nb_pollutions_definitives;  /* déchets restés trop longtemps au sol */
 } t_stats;
 
 /* Tout l'état de la simulation */
 typedef struct {
     t_case grille[NB_LIGNES][NB_COLONNES];
+    int reserve_aleatoire;        /* 1 si la réserve a été générée au hasard */
     t_dechet dechets[MAX_DECHETS];
     int nb_dechets;               /* cases utilisées dans le tableau dechets */
+    int prochaine_apparition;     /* ticks avant l'apparition du prochain déchet */
     t_engin drone;
     t_engin robot;
     t_technicien technicien;
@@ -166,33 +214,49 @@ typedef struct {
     t_stats stats;
     int en_cours;                 /* passe à 0 quand on quitte */
     int pollution;                /* pollution de la réserve, de 0 à POLLUTION_MAX (pour mille) */
+    int pollution_definitive;     /* part qui ne redescendra jamais (pour mille) */
     int pollution_max;            /* la plus haute atteinte pendant la partie */
     int mode_auto;                /* 1 : le drone et le robot se pilotent tout seuls */
     int dernier_passage[NB_LIGNES][NB_COLONNES];   /* tick où le drone a scanné la case (mode auto) */
+    int evenements;               /* événements (t_evenement) pas encore lus par l'IHM */
     char message[TAILLE_MESSAGE]; /* dernier message, rempli par le moteur */
 } t_simulation;
 
-/* ---------- Sous-programmes ---------- */
+/* ---------- Initialisation (simulation.c) ---------- */
 
-/* Initialisation */
-void init_simulation(t_simulation *sim);
+void init_simulation(t_simulation *sim);             /* réserve fixe (toujours la même) */
+void init_simulation_aleatoire(t_simulation *sim);   /* réserve générée au hasard (extension E1) */
 
-/* Tests sur les cases */
+/* ---------- Réserve (carte.c) ---------- */
+
+void charger_reserve_fixe(t_simulation *sim);
+int generer_reserve_aleatoire(t_simulation *sim);    /* 1 si réussi, 0 si on a dû garder la réserve fixe */
+/* Vérifie qu'une réserve est jouable et bien proportionnée. Renvoie 1 si oui ;
+ * sinon 0, et "raison" (si non NULL) explique ce qui ne va pas. */
+int reserve_bien_proportionnee(const t_simulation *sim, char *raison, int taille_raison);
+
+/* ---------- Tests sur les cases (simulation.c) ---------- */
+
 int est_dans_grille(int lig, int col);
 int est_obstacle(t_case terrain);
 int est_centre(t_case terrain);
 t_type_dechet type_du_centre(t_case terrain);
+t_case centre_du_type(t_type_dechet type);
 int case_franchissable(const t_simulation *sim, int lig, int col);   /* pour les engins */
 int case_praticable_a_pied(const t_simulation *sim, int lig, int col); /* pour le technicien */
-int indice_dechet_en(const t_simulation *sim, int lig, int col);
-int dechet_visible_en(const t_simulation *sim, int lig, int col);
 
-/* Plus courts chemins (parcours en largeur) : -1 si la case est inaccessible.
- * a_pied = 1 pour le technicien, 0 pour un engin. */
+/* ---------- Plus courts chemins (simulation.c) ---------- */
+
+/* Parcours en largeur : -1 si la case est inaccessible. a_pied = 1 pour le technicien, 0 pour un engin. */
 int distance_trajet(const t_simulation *sim, t_position depart, t_position arrivee, int a_pied);
 t_position prochain_pas(const t_simulation *sim, t_position depart, t_position arrivee, int a_pied);
+/* dist[l][c] = nombre de pas entre (l, c) et "cible" (-1 si impossible) */
+void calculer_distances(const t_simulation *sim, t_position cible, int a_pied, int dist[NB_LIGNES][NB_COLONNES]);
+/* dist[l][c] = nombre de pas entre (l, c) et la station la plus proche, pour un engin */
+void distances_aux_stations(const t_simulation *sim, int dist[NB_LIGNES][NB_COLONNES]);
 
-/* Engins */
+/* ---------- Engins (simulation.c) ---------- */
+
 t_engin *engin_pilote(t_simulation *sim);
 t_engin *engin_de_type(t_simulation *sim, t_type_engin type);
 const char *nom_engin(const t_simulation *sim, const t_engin *engin);
@@ -200,34 +264,53 @@ int charge_totale(const t_engin *engin);
 int deplacer_engin(t_simulation *sim, t_engin *engin, t_commande direction);
 int definir_destination(t_simulation *sim, int lig, int col);
 
-/* Déchets */
-int detecter_dechets(t_simulation *sim);
-int ramasser_dechet(t_simulation *sim);
-int deposer_dechets(t_simulation *sim);
-int ajouter_dechet(t_simulation *sim, int lig, int col, t_type_dechet type);
-int faire_apparaitre_dechet(t_simulation *sim);
-int nb_dechets_au_sol(const t_simulation *sim);   /* détectés ou non */
-int proba_apparition(int au_sol);                 /* pour mille, selon les déchets au sol */
-int pollution_pourcent(const t_simulation *sim);  /* de 0 à 100 */
-int pollution_visee(const t_simulation *sim);     /* vers où la pollution se dirige (pour mille) */
-int nb_dechets_qui_polluent(const t_simulation *sim);
-void basculer_mode_auto(t_simulation *sim);
-void piloter_automatiquement(t_simulation *sim);  /* appelé à chaque tick en mode auto */
+/* ---------- Batteries, recharges et pannes (simulation.c) ---------- */
 
-/* Batteries, recharges et pannes */
 int consommation_deplacement(const t_simulation *sim, const t_engin *engin);
 int duree_recharge(int batterie);   /* ticks pour remonter à 100 % : 5 s si vide, moins sinon */
 void demarrer_recharge(t_simulation *sim, t_engin *engin);
 void declencher_panne(t_simulation *sim, t_engin *engin);
 
-/* Une commande de l'utilisateur (déplacement d'une case, changement d'engin, quitter) */
-void appliquer_commande(t_simulation *sim, t_commande cmd);
+/* ---------- Commandes et temps (simulation.c) ---------- */
 
-/* Fait avancer la simulation d'un tick : trajets, recharges, technicien, nouveaux déchets */
+/* Une commande de l'utilisateur (déplacement d'une case, changement d'engin, mode auto, quitter) */
+void appliquer_commande(t_simulation *sim, t_commande cmd);
+/* Fait avancer la simulation d'un tick : pilote auto, trajets, recharges, technicien, déchets, pollution */
 void avancer_temps(t_simulation *sim);
 
-/* Informations pour l'affichage */
-int nb_dechets_en_attente(const t_simulation *sim);
-int nb_dechets_en_attente_type(const t_simulation *sim, t_type_dechet type);
+/* ---------- Déchets (dechets.c) ---------- */
+
+int indice_dechet_en(const t_simulation *sim, int lig, int col);
+int dechet_visible_en(const t_simulation *sim, int lig, int col);
+int detecter_dechets(t_simulation *sim);
+int ramasser_dechet(t_simulation *sim);
+int deposer_dechets(t_simulation *sim);
+int ajouter_dechet(t_simulation *sim, int lig, int col, t_type_dechet type);
+int faire_apparaitre_dechet(t_simulation *sim);       /* appelé à chaque tick */
+void placer_dechets_depart(t_simulation *sim);
+int delai_apparition(int au_sol);                     /* ticks avant le prochain déchet (valeur moyenne) */
+int nb_dechets_au_sol(const t_simulation *sim);       /* détectés ou non */
+int nb_dechets_en_attente_type(const t_simulation *sim, t_type_dechet type);   /* détectés, pas ramassés */
+const char *nom_type_dechet(t_type_dechet type);
+
+/* ---------- Pollution (dechets.c) ---------- */
+
+void mettre_a_jour_pollution(t_simulation *sim);      /* appelé à chaque tick */
+int nb_dechets_qui_polluent(const t_simulation *sim);
+int pollution_visee(const t_simulation *sim);         /* vers où la pollution se dirige (pour mille) */
+int pollution_pourcent(const t_simulation *sim);      /* de 0 à 100 */
+int pollution_definitive_pourcent(const t_simulation *sim);
+
+/* ---------- Mode automatique (pilote_auto.c) ---------- */
+
+void basculer_mode_auto(t_simulation *sim);
+void piloter_automatiquement(t_simulation *sim);      /* appelé à chaque tick en mode auto */
+
+/* ---------- Messages et événements (simulation.c) ---------- */
+
+void ecrire_message(t_simulation *sim, const char *texte);
+void signaler(t_simulation *sim, t_evenement evt);    /* note un événement pour l'IHM */
+int lire_evenements(t_simulation *sim);               /* renvoie les événements et les efface */
+int meme_position(t_position a, t_position b);
 
 #endif

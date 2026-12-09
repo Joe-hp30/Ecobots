@@ -5,6 +5,7 @@
  * C'est le seul fichier qui connaît à la fois l'IHM et le moteur.
  */
 
+#include <stdio.h>
 #include <stdlib.h>
 #include <time.h>
 #include "simulation.h"
@@ -29,17 +30,33 @@ static void traiter_saisies(t_simulation *sim)
     }
 }
 
-/* Joue une simulation en temps réel, jusqu'à ce que l'utilisateur appuie sur Échap */
-static void lancer_simulation(void)
+/* Un bip (caractère '\a') pour les événements importants : la console n'a pas d'autres sons */
+static void bip_si_important(t_simulation *sim)
+{
+    int evts = lire_evenements(sim);
+
+    if (evts & (EVT_PANNE | EVT_ALERTE_POLLUTION | EVT_POLLUTION_DEFINITIVE)) {
+        printf("\a");
+    }
+}
+
+/* Joue une simulation en temps réel, jusqu'à ce que l'utilisateur appuie sur Échap.
+ * aleatoire = 1 : réserve tirée au hasard ; 0 : réserve fixe. */
+static void lancer_simulation(int aleatoire)
 {
     t_simulation sim;
 
-    init_simulation(&sim);
+    if (aleatoire) {
+        init_simulation_aleatoire(&sim);
+    } else {
+        init_simulation(&sim);
+    }
     preparer_ecran_simulation();
     while (sim.en_cours) {
         traiter_saisies(&sim);                 /* 1. lire clavier et souris */
         avancer_temps(&sim);                   /* 2. faire avancer le monde d'un tick */
         afficher_simulation(&sim);             /* 3. redessiner */
+        bip_si_important(&sim);
         attendre_ms(1000 / TICKS_PAR_SECONDE); /* 4. attendre le tick suivant */
     }
     afficher_bilan(&sim);
@@ -56,15 +73,17 @@ int main(void)
 
     do {
         afficher_menu();
-        choix = lire_choix_menu(1, 3);
+        choix = lire_choix_menu(1, 4);
 
         if (choix == 1) {
-            lancer_simulation();
+            lancer_simulation(1);
         } else if (choix == 2) {
+            lancer_simulation(0);
+        } else if (choix == 3) {
             afficher_regles();
             attendre_touche();
         }
-    } while (choix != 3);
+    } while (choix != 4);
 
     afficher_au_revoir();
     saisie_terminer();   /* rend au terminal son fonctionnement normal */

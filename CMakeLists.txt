@@ -3,11 +3,14 @@ project(ecobots C)
 
 set(CMAKE_C_STANDARD 99)
 
+# Le moteur (aucun affichage) : partagé par les deux versions et par les tests
+set(MOTEUR simulation.c dechets.c pilote_auto.c carte.c)
+
 # ---------- Version console ----------
-add_executable(ecobots main.c simulation.c affichage.c saisie.c)
+add_executable(ecobots main.c ${MOTEUR} affichage.c saisie.c)
 
 # ---------- Tests du moteur (pas besoin de l'IHM) ----------
-add_executable(tests_moteur tests.c simulation.c)
+add_executable(tests_moteur tests.c ${MOTEUR})
 
 # ---------- Version graphique (raylib) ----------
 # Si raylib n'est pas déjà installé sur l'ordinateur, CMake le télécharge et le compile
@@ -27,7 +30,8 @@ if (ECOBOTS_GRAPHIQUE)
         FetchContent_MakeAvailable(raylib)
     endif ()
 
-    add_executable(ecobots_graphique WIN32 main_raylib.c simulation.c affichage_raylib.c son.c)
+    add_executable(ecobots_graphique WIN32 main_raylib.c ${MOTEUR}
+                   affichage_raylib.c vue_monde.c vue_classique.c raylib_outils.c son.c)
     target_link_libraries(ecobots_graphique raylib)
     if (APPLE)
         target_link_libraries(ecobots_graphique "-framework OpenGL" "-framework Cocoa"

@@ -41,7 +41,6 @@ static const char *C_DECHET[NB_TYPES_DECHETS] = {"\033[1;93m", "\033[1;96m", "\0
 static const char *C_CENTRE[NB_TYPES_DECHETS] = {"\033[1;30;43m", "\033[1;30;46m", "\033[1;30;45m"};
 static const char LETTRE_DECHET[NB_TYPES_DECHETS] = {'p', 'v', 'm'};
 static const char LETTRE_CENTRE[NB_TYPES_DECHETS] = {'P', 'V', 'M'};
-static const char *NOM_TYPE[NB_TYPES_DECHETS] = {"plastique", "verre", "metal"};
 
 static void effacer_ecran(void)
 {
@@ -82,9 +81,10 @@ void afficher_menu(void)
     printf("=========================================\n");
     printf("   ECOBOTS - Protection d'une reserve\n");
     printf("=========================================\n\n");
-    printf("  1. Nouvelle simulation\n");
-    printf("  2. Regles et commandes\n");
-    printf("  3. Quitter\n\n");
+    printf("  1. Nouvelle simulation (reserve tiree au hasard)\n");
+    printf("  2. Nouvelle simulation (reserve fixe)\n");
+    printf("  3. Regles et commandes\n");
+    printf("  4. Quitter\n\n");
     printf("Votre choix : ");
     fflush(stdout);
 }
@@ -103,11 +103,16 @@ void afficher_regles(void)
            "  moins s'il lui reste de la batterie (a 50 %% : moitie moins).\n",
            DUREE_RECHARGE / TICKS_PAR_SECONDE);
     printf("- Batterie vide = panne. Le technicien (@) sort de sa maison (H), va chercher l'engin,\n");
-    printf("  le porte jusqu'a la station la plus proche, puis rentre chez lui.\n\n");
+    printf("  le porte jusqu'a la station la plus proche, puis rentre chez lui.\n");
+    printf("- Pollution : un dechet au sol depuis %d s pollue (10 %% chacun). S'il y reste %d minutes,\n",
+           DELAI_POLLUTION / TICKS_PAR_SECONDE, DELAI_POLLUTION_DEFINITIVE / TICKS_PAR_SECONDE / 60);
+    printf("  la reserve est abimee pour de bon : +%d %% de pollution qui ne redescendront jamais.\n\n",
+           POLLUTION_DEFINITIVE_PAR_DECHET * 100 / POLLUTION_MAX);
     printf("COMMANDES\n\n");
     printf("  Clic gauche        : envoyer l'engin pilote sur la case (plus court chemin)\n");
     printf("  Fleches ou Z Q S D : avancer d'une case\n");
     printf("  Tab                : passer du drone au robot\n");
+    printf("  A                  : mode automatique (oui / non)\n");
     printf("  Echap              : terminer la simulation\n\n");
     printf("Agrandissez la fenetre a au moins 125 colonnes x 23 lignes.\n\n");
     printf("Appuyez sur une touche pour revenir au menu...");
@@ -261,7 +266,7 @@ static void afficher_etat_technicien(const t_simulation *sim)
 /* Ligne "type de déchet" du tableau de statistiques */
 static void afficher_ligne_type(const t_simulation *sim, t_type_dechet t)
 {
-    printf("%s%c%s %-9s  %8d  %5d  %6d", C_DECHET[t], LETTRE_DECHET[t], DEFAUT, NOM_TYPE[t],
+    printf("%s%c%s %-9s  %8d  %5d  %6d", C_DECHET[t], LETTRE_DECHET[t], DEFAUT, nom_type_dechet((t_type_dechet) t),
            sim->stats.nb_detectes[t], sim->stats.nb_collectes[t], nb_dechets_en_attente_type(sim, t));
 }
 
@@ -297,6 +302,9 @@ static void afficher_ligne_panneau(const t_simulation *sim, int ligne)
         case 12: printf("Pannes : %d   Recharges : %d", sim->stats.nb_pannes, sim->stats.nb_recharges); break;
         case 13:
             printf("Pollution : %3d %%", pollution_pourcent(sim));
+            if (sim->pollution_definitive > 0) {
+                printf(" (dont %s%d %% definitifs%s)", C_ALERTE, pollution_definitive_pourcent(sim), DEFAUT);
+            }
             if (sim->mode_auto) {
                 printf("   (mode auto)");
             }
@@ -355,14 +363,16 @@ void afficher_bilan(const t_simulation *sim)
     printf("  Dechets apparus          : %d\n\n", sim->stats.nb_apparus);
     printf("               detectes   tries   restes au sol\n");
     for (t = 0; t < NB_TYPES_DECHETS; t++) {
-        printf("  %-10s   %8d   %5d   %13d\n", NOM_TYPE[t], sim->stats.nb_detectes[t],
+        printf("  %-10s   %8d   %5d   %13d\n", nom_type_dechet((t_type_dechet) t), sim->stats.nb_detectes[t],
                sim->stats.nb_collectes[t], nb_dechets_en_attente_type(sim, (t_type_dechet) t));
     }
     printf("\n  Recharges                : %d\n", sim->stats.nb_recharges);
     printf("  Pannes de batterie       : %d\n", sim->stats.nb_pannes);
     printf("  Dechets dans le robot    : %d\n", charge_totale(&sim->robot));
-    printf("  Pollution finale / max   : %d %% / %d %%\n\n", pollution_pourcent(sim),
+    printf("  Pollution finale / max   : %d %% / %d %%\n", pollution_pourcent(sim),
            sim->pollution_max * 100 / POLLUTION_MAX);
+    printf("  Dechets oublies (2 min)  : %d, soit %d %% de pollution definitive\n\n",
+           sim->stats.nb_pollutions_definitives, pollution_definitive_pourcent(sim));
     printf("Appuyez sur une touche pour revenir au menu...");
     fflush(stdout);
 }

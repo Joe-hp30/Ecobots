@@ -1,9 +1,14 @@
 /*
  * simulation.c — Moteur de la simulation EcoBots
  *
+ * Cœur du moteur : initialisation, cases, plus courts chemins, engins, batteries, commandes,
+ * technicien et avancer_temps(). Les déchets et la pollution sont dans dechets.c, le mode
+ * automatique dans pilote_auto.c et la réserve dans carte.c.
+ *
  * Aucune fonction de ce fichier n'affiche ou ne lit quoi que ce soit.
  * Les messages destinés à l'utilisateur sont écrits dans sim->message ;
- * c'est le module affichage qui décide comment les montrer.
+ * c'est le module affichage qui décide comment les montrer. Les événements (pour les sons)
+ * sont notés avec signaler().
  */
 
 #include <stdio.h>
@@ -11,56 +16,42 @@
 #include <string.h>
 #include "simulation.h"
 
-/* Réserve de départ. Symboles :
- *   '.' libre   '+' station de recharge   'H' maison du technicien
- *   'P' 'V' 'M' centres de tri (plastique, verre, métal)
- *   '#' forêt dense   '^' falaise   '~' plan d'eau   (obstacles infranchissables)
- * Elle pourra être remplacée par une génération aléatoire (extension E1). */
-static const char *RESERVE_INITIALE[NB_LIGNES] = {
-    "........................................",
-    ".P.....####..........^^^...........+....",
-    "...+..#####.........^^^^^.......####....",
-    "......####...........^^^........####....",
-    "........................................",
-    "...##..........~.........##.........^^..",
-    "...##.........~~~........##.........^^..",
-    "..............~~~~~...................V.",
-    "...............~~~~.....................",
-    ".......^^^..H......~~....#.....~~~......",
-    "......^^^^^.........~~..###...~~~~~.....",
-    ".......^^^...........~...#..M..~~~......",
-    "....................................P...",
-    "..##.....................^^.......##....",
-    "..##.....................^^.......##....",
-    "........+................+..............",
-    "....###..........~~~..............^^^...",
-    "...#####........~~~~~.............^^^.+.",
-    "....###...........~~~........V..........",
-    "..M.....................................",
-    "......................~~~...............",
-    "...^^^...##.........~~~~~.......##......",
-    "..^^^^...###.........~~~.......####..+..",
-    "...^^.....#.....+...............##......",
-    "..........................^^^...........",
-    "........................................"
-};
-
 static const int DL[4] = {-1, 1, 0, 0};
 static const int DC[4] = {0, 0, -1, 1};
 
+#define DETOUR_MAX 2   /* cases de plus acceptées pour contourner une station ou un centre de tri */
+
+/* ---------- Messages et événements ---------- */
+
 /* Écrit un message pour l'IHM sans dépasser le tableau */
-static void ecrire_message(t_simulation *sim, const char *texte)
+void ecrire_message(t_simulation *sim, const char *texte)
 {
     strncpy(sim->message, texte, TAILLE_MESSAGE - 1);
     sim->message[TAILLE_MESSAGE - 1] = '\0';
 }
 
-static int meme_position(t_position a, t_position b)
+/* Note un événement (bit) : l'IHM le lira avec lire_evenements() pour jouer un son */
+void signaler(t_simulation *sim, t_evenement evt)
+{
+    sim->evenements = sim->evenements | (int) evt;
+}
+
+int lire_evenements(t_simulation *sim)
+{
+    int evts;
+
+    if (sim == NULL) {
+        return 0;
+    }
+    evts = sim->evenements;
+    sim->evenements = 0;
+    return evts;
+}
+
+int meme_position(t_position a, t_position b)
 {
     return a.lig == b.lig && a.col == b.col;
 }
-
-static const char *NOM_TYPE[NB_TYPES_DECHETS] = {"plastique", "verre", "metal"};
 
 /* ---------- Initialisation ---------- */
 
@@ -72,35 +63,19 @@ static void init_engin(t_engin *engin, t_position depart)
     engin->etat = OPERATIONNEL;
 }
 
-void init_simulation(t_simulation *sim)
+/* Une fois la grille remplie : engins sur le premier centre de tri trouvé, technicien chez lui,
+ * premiers déchets (cachés), et compte à rebours avant le déchet suivant. */
+static void demarrer_partie(t_simulation *sim)
 {
-    int l, c;
+    int l, c, depart_trouve = 0;
     t_position depart = {0, 0};
-    int depart_trouve = 0;
-
-    if (sim == NULL) {
-        return;
-    }
-    memset(sim, 0, sizeof(*sim));   /* aucune valeur au hasard en mémoire */
 
     for (l = 0; l < NB_LIGNES; l++) {
         for (c = 0; c < NB_COLONNES; c++) {
-            switch (RESERVE_INITIALE[l][c]) {
-                case '#': sim->grille[l][c] = FORET; break;
-                case '^': sim->grille[l][c] = FALAISE; break;
-                case '~': sim->grille[l][c] = EAU; break;
-                case 'P': sim->grille[l][c] = CENTRE_PLASTIQUE; break;
-                case 'V': sim->grille[l][c] = CENTRE_VERRE; break;
-                case 'M': sim->grille[l][c] = CENTRE_METAL; break;
-                case '+': sim->grille[l][c] = STATION; break;
-                case 'H':
-                    sim->grille[l][c] = MAISON;
-                    sim->technicien.maison.lig = l;
-                    sim->technicien.maison.col = c;
-                    break;
-                default:  sim->grille[l][c] = LIBRE; break;
+            if (sim->grille[l][c] == MAISON) {
+                sim->technicien.maison.lig = l;
+                sim->technicien.maison.col = c;
             }
-            /* Les engins démarrent sur le premier centre de tri trouvé */
             if (!depart_trouve && est_centre(sim->grille[l][c])) {
                 depart.lig = l;
                 depart.col = c;
@@ -108,14 +83,37 @@ void init_simulation(t_simulation *sim)
             }
         }
     }
-
     init_engin(&sim->drone, depart);
     init_engin(&sim->robot, depart);
     sim->technicien.pos = sim->technicien.maison;
     sim->technicien.etat = A_LA_MAISON;
     sim->engin_actif = DRONE;
     sim->en_cours = 1;
-    ecrire_message(sim, "Cliquez sur une case pour y envoyer le drone.");
+    placer_dechets_depart(sim);
+    sim->prochaine_apparition = delai_apparition(nb_dechets_au_sol(sim));
+    ecrire_message(sim, "Cliquez sur une case pour y envoyer le drone (A : mode automatique).");
+}
+
+/* Réserve fixe : toujours la même (pratique pour les tests et la soutenance) */
+void init_simulation(t_simulation *sim)
+{
+    if (sim == NULL) {
+        return;
+    }
+    memset(sim, 0, sizeof(*sim));   /* aucune valeur au hasard en mémoire */
+    charger_reserve_fixe(sim);
+    demarrer_partie(sim);
+}
+
+/* Réserve générée au hasard, vérifiée par reserve_bien_proportionnee() (extension E1) */
+void init_simulation_aleatoire(t_simulation *sim)
+{
+    if (sim == NULL) {
+        return;
+    }
+    memset(sim, 0, sizeof(*sim));
+    generer_reserve_aleatoire(sim);   /* garde la réserve fixe si aucune réserve tirée n'est correcte */
+    demarrer_partie(sim);
 }
 
 /* ---------- Tests sur les cases ---------- */
@@ -149,6 +147,18 @@ t_type_dechet type_du_centre(t_case terrain)
     return PLASTIQUE;
 }
 
+/* Centre de tri qui accepte un type de déchets */
+t_case centre_du_type(t_type_dechet type)
+{
+    if (type == VERRE) {
+        return CENTRE_VERRE;
+    }
+    if (type == METAL) {
+        return CENTRE_METAL;
+    }
+    return CENTRE_PLASTIQUE;
+}
+
 /* Un engin peut aller partout sauf sur les obstacles et dans la maison */
 int case_franchissable(const t_simulation *sim, int lig, int col)
 {
@@ -165,31 +175,6 @@ int case_praticable_a_pied(const t_simulation *sim, int lig, int col)
         return 0;
     }
     return !est_obstacle(sim->grille[lig][col]);
-}
-
-/* Indice du déchet actif situé en (lig, col), ou -1 s'il n'y en a pas */
-int indice_dechet_en(const t_simulation *sim, int lig, int col)
-{
-    int i;
-
-    if (sim == NULL) {
-        return -1;
-    }
-    for (i = 0; i < sim->nb_dechets; i++) {
-        if (sim->dechets[i].actif
-            && sim->dechets[i].pos.lig == lig
-            && sim->dechets[i].pos.col == col) {
-            return i;
-        }
-    }
-    return -1;
-}
-
-/* 1 s'il y a en (lig, col) un déchet actif ET détecté (donc visible à l'écran) */
-int dechet_visible_en(const t_simulation *sim, int lig, int col)
-{
-    int i = indice_dechet_en(sim, lig, col);
-    return i != -1 && sim->dechets[i].detecte;
 }
 
 /* ---------- Plus courts chemins ---------- */
@@ -247,24 +232,28 @@ static void calculer_distances_en_evitant(const t_simulation *sim, t_position ci
     }
 }
 
-static void calculer_distances(const t_simulation *sim, t_position cible, int a_pied,
-                               int dist[NB_LIGNES][NB_COLONNES])
+void calculer_distances(const t_simulation *sim, t_position cible, int a_pied, int dist[NB_LIGNES][NB_COLONNES])
 {
     calculer_distances_en_evitant(sim, cible, a_pied, NULL, dist);
 }
 
-/* Distances pour un trajet : un engin évite stations et centres en chemin si c'est possible ;
- * sinon (ou à pied) on prend le plus court chemin ordinaire. */
+/* Distances pour un trajet : un engin contourne les stations et centres qui sont sur son chemin,
+ * si le détour est petit (DETOUR_MAX cases au plus) ; sinon (ou à pied) on prend le plus court chemin
+ * ordinaire, quitte à passer sur une station (l'engin s'y recharge) ou un centre. */
 static void distances_trajet(const t_simulation *sim, t_position depart, t_position arrivee, int a_pied,
                              int dist[NB_LIGNES][NB_COLONNES])
 {
-    if (!a_pied) {
-        calculer_distances_en_evitant(sim, arrivee, a_pied, &depart, dist);
-        if (dist[depart.lig][depart.col] >= 0) {
-            return;
-        }
-    }
+    int direct;
+
     calculer_distances(sim, arrivee, a_pied, dist);
+    if (a_pied || dist[depart.lig][depart.col] < 0) {
+        return;
+    }
+    direct = dist[depart.lig][depart.col];
+    calculer_distances_en_evitant(sim, arrivee, a_pied, &depart, dist);
+    if (dist[depart.lig][depart.col] < 0 || dist[depart.lig][depart.col] > direct + DETOUR_MAX) {
+        calculer_distances(sim, arrivee, a_pied, dist);   /* détour trop long : chemin direct */
+    }
 }
 
 int distance_trajet(const t_simulation *sim, t_position depart, t_position arrivee, int a_pied)
@@ -437,6 +426,7 @@ int definir_destination(t_simulation *sim, int lig, int col)
     distance = distance_trajet(sim, engin->pos, cible, 0);
     if (distance < 0) {
         ecrire_message(sim, "Destination inaccessible (obstacle ou maison).");
+        signaler(sim, EVT_REFUS);
         return 0;
     }
 
@@ -446,6 +436,7 @@ int definir_destination(t_simulation *sim, int lig, int col)
         snprintf(texte, sizeof(texte), "Batterie insuffisante : ce trajet use %d %%, il reste %d %%.",
                  besoin, engin->batterie);
         ecrire_message(sim, texte);
+        signaler(sim, EVT_REFUS);
         return 0;
     }
 
@@ -454,220 +445,11 @@ int definir_destination(t_simulation *sim, int lig, int col)
     engin->attente_pas = 0;
     if (engin->a_destination) {
         ecrire_message(sim, "En route !");
+        signaler(sim, EVT_EN_ROUTE);
     } else {
         ecrire_message(sim, "Deja sur place.");
     }
     return engin->a_destination;
-}
-
-/* ---------- Déchets ---------- */
-
-/* Scanne la case du drone et ses 8 voisines. Renvoie le nombre de NOUVEAUX déchets détectés. */
-int detecter_dechets(t_simulation *sim)
-{
-    int dl, dc, i;
-    int nouveaux = 0;
-
-    if (sim == NULL) {
-        return 0;
-    }
-
-    for (dl = -1; dl <= 1; dl++) {
-        for (dc = -1; dc <= 1; dc++) {
-            int lig = sim->drone.pos.lig + dl;
-            int col = sim->drone.pos.col + dc;
-
-            if (!est_dans_grille(lig, col)) {
-                continue;   /* le drone longe un bord : cette voisine n'existe pas */
-            }
-            sim->dernier_passage[lig][col] = sim->stats.nb_ticks + 1;   /* case scannée (pour le mode auto) */
-            i = indice_dechet_en(sim, lig, col);
-            if (i != -1 && !sim->dechets[i].detecte) {
-                sim->dechets[i].detecte = 1;
-                sim->stats.nb_detectes[sim->dechets[i].type]++;
-                nouveaux++;
-            }
-        }
-    }
-
-    if (nouveaux > 0) {
-        char texte[TAILLE_MESSAGE];
-        snprintf(texte, sizeof(texte), "%d dechet(s) detecte(s) autour de (%d, %d) !",
-                 nouveaux, sim->drone.pos.lig, sim->drone.pos.col);
-        ecrire_message(sim, texte);
-    }
-    return nouveaux;
-}
-
-/* Le robot ramasse le déchet détecté sur sa case, s'il lui reste de la place. Renvoie 1 si ramassage. */
-int ramasser_dechet(t_simulation *sim)
-{
-    char texte[TAILLE_MESSAGE];
-    int i;
-
-    if (sim == NULL) {
-        return 0;
-    }
-
-    i = indice_dechet_en(sim, sim->robot.pos.lig, sim->robot.pos.col);
-    if (i == -1 || !sim->dechets[i].detecte) {
-        return 0;   /* pas de déchet, ou déchet pas encore repéré par le drone */
-    }
-    if (charge_totale(&sim->robot) >= CAPACITE_ROBOT) {
-        ecrire_message(sim, "Robot plein : videz-le dans les centres de tri.");
-        return 0;
-    }
-
-    sim->dechets[i].actif = 0;
-    sim->robot.charge[sim->dechets[i].type]++;
-    snprintf(texte, sizeof(texte), "Dechet (%s) ramasse : %d/%d dans le robot.",
-             NOM_TYPE[sim->dechets[i].type], charge_totale(&sim->robot), CAPACITE_ROBOT);
-    ecrire_message(sim, texte);
-    return 1;
-}
-
-/* Sur un centre de tri, le robot dépose les déchets du type accepté par ce centre.
- * Renvoie le nombre de déchets déposés. */
-int deposer_dechets(t_simulation *sim)
-{
-    char texte[TAILLE_MESSAGE];
-    t_case terrain;
-    t_type_dechet type;
-    int nb;
-
-    if (sim == NULL || charge_totale(&sim->robot) == 0) {
-        return 0;
-    }
-    terrain = sim->grille[sim->robot.pos.lig][sim->robot.pos.col];
-    if (!est_centre(terrain)) {
-        return 0;
-    }
-
-    type = type_du_centre(terrain);
-    nb = sim->robot.charge[type];
-    if (nb == 0) {
-        snprintf(texte, sizeof(texte), "Ce centre ne trie que le %s : rien a deposer ici.", NOM_TYPE[type]);
-        ecrire_message(sim, texte);
-        return 0;
-    }
-
-    sim->robot.charge[type] = 0;
-    sim->stats.nb_collectes[type] += nb;
-    snprintf(texte, sizeof(texte), "%d dechet(s) de %s depose(s) au centre de tri.", nb, NOM_TYPE[type]);
-    ecrire_message(sim, texte);
-    return nb;
-}
-
-/* Ajoute un déchet non détecté en (lig, col) si la case le permet. Renvoie 1 si ajouté.
- * Utilisée par l'apparition aléatoire et par les tests. */
-int ajouter_dechet(t_simulation *sim, int lig, int col, t_type_dechet type)
-{
-    int i, place = -1;
-
-    if (sim == NULL || !est_dans_grille(lig, col) || type < 0 || type >= NB_TYPES_DECHETS) {
-        return 0;
-    }
-    if (sim->grille[lig][col] != LIBRE || indice_dechet_en(sim, lig, col) != -1) {
-        return 0;   /* seulement sur une case libre, sans autre déchet */
-    }
-    if (meme_position(sim->drone.pos, (t_position) {lig, col})
-        || meme_position(sim->robot.pos, (t_position) {lig, col})) {
-        return 0;   /* pas sous un engin */
-    }
-
-    /* On réutilise d'abord la place d'un déchet déjà ramassé... */
-    for (i = 0; i < sim->nb_dechets && place == -1; i++) {
-        if (!sim->dechets[i].actif) {
-            place = i;
-        }
-    }
-    /* ...sinon on prend une nouvelle case du tableau, s'il en reste */
-    if (place == -1) {
-        if (sim->nb_dechets >= MAX_DECHETS) {
-            return 0;   /* tableau plein : on n'écrit jamais au-delà */
-        }
-        place = sim->nb_dechets;
-        sim->nb_dechets++;
-    }
-
-    sim->dechets[place].pos.lig = lig;
-    sim->dechets[place].pos.col = col;
-    sim->dechets[place].type = type;
-    sim->dechets[place].detecte = 0;
-    sim->dechets[place].actif = 1;
-    sim->dechets[place].age = 0;
-    sim->stats.nb_apparus++;
-    return 1;
-}
-
-/* Nombre de déchets encore au sol (détectés ou non) */
-int nb_dechets_au_sol(const t_simulation *sim)
-{
-    int i, n = 0;
-
-    if (sim == NULL) {
-        return 0;
-    }
-    for (i = 0; i < sim->nb_dechets; i++) {
-        if (sim->dechets[i].actif) {
-            n++;
-        }
-    }
-    return n;
-}
-
-/* Chance (pour mille) qu'un déchet apparaisse ce tick-ci, selon le nombre de déchets au sol :
- * beaucoup au début (la réserve se remplit vite), puis de moins en moins quand il y en a beaucoup,
- * et plus du tout au-delà de MAX_DECHETS_AU_SOL. Le nombre de déchets reste ainsi à peu près stable. */
-int proba_apparition(int au_sol)
-{
-    if (au_sol < MIN_DECHETS_AU_SOL) {
-        return PROBA_RATTRAPAGE;
-    }
-    if (au_sol >= MAX_DECHETS_AU_SOL) {
-        return 0;
-    }
-    return PROBA_APPARITION * (MAX_DECHETS_AU_SOL - au_sol) / (MAX_DECHETS_AU_SOL - MIN_DECHETS_AU_SOL);
-}
-
-/* 1 si un déchet est déjà au sol à moins de ECART_ENTRE_DECHETS cases (8 directions) */
-static int dechet_proche(const t_simulation *sim, int lig, int col)
-{
-    int i, dl, dc;
-
-    for (i = 0; i < sim->nb_dechets; i++) {
-        if (sim->dechets[i].actif) {
-            dl = abs(sim->dechets[i].pos.lig - lig);
-            dc = abs(sim->dechets[i].pos.col - col);
-            if (dl <= ECART_ENTRE_DECHETS && dc <= ECART_ENTRE_DECHETS) {
-                return 1;
-            }
-        }
-    }
-    return 0;
-}
-
-/* Fait (peut-être) apparaître un déchet de type aléatoire sur une case libre, plutôt loin des
- * autres déchets pour qu'ils soient bien répartis dans la réserve. Au plus MAX_ESSAIS_CASE tirages ;
- * si on ne trouve pas de case isolée, la moitié des essais acceptent n'importe quelle case libre. */
-int faire_apparaitre_dechet(t_simulation *sim)
-{
-    int essai, lig, col;
-
-    if (sim == NULL || rand() % 1000 >= proba_apparition(nb_dechets_au_sol(sim))) {
-        return 0;
-    }
-    for (essai = 0; essai < MAX_ESSAIS_CASE; essai++) {
-        lig = rand() % NB_LIGNES;
-        col = rand() % NB_COLONNES;
-        if (essai < MAX_ESSAIS_CASE / 2 && dechet_proche(sim, lig, col)) {
-            continue;
-        }
-        if (ajouter_dechet(sim, lig, col, (t_type_dechet) (rand() % NB_TYPES_DECHETS))) {
-            return 1;
-        }
-    }
-    return 0;
 }
 
 /* ---------- Batteries, recharges et pannes ---------- */
@@ -716,6 +498,7 @@ void demarrer_recharge(t_simulation *sim, t_engin *engin)
     engin->temps_recharge = engin->duree_recharge;
     engin->batterie_debut_recharge = engin->batterie;
     sim->stats.nb_recharges++;
+    signaler(sim, EVT_RECHARGE);
     snprintf(texte, sizeof(texte), "Recharge du %s : %d,%d s.", nom_engin(sim, engin),
              engin->duree_recharge / TICKS_PAR_SECONDE, engin->duree_recharge % TICKS_PAR_SECONDE);
     ecrire_message(sim, texte);
@@ -733,6 +516,7 @@ void declencher_panne(t_simulation *sim, t_engin *engin)
     engin->etat = EN_PANNE;
     engin->a_destination = 0;
     sim->stats.nb_pannes++;
+    signaler(sim, EVT_PANNE);
     snprintf(texte, sizeof(texte), "Panne de batterie du %s ! Le technicien quitte sa maison.",
              nom_engin(sim, engin));
     ecrire_message(sim, texte);
@@ -762,6 +546,7 @@ static void arriver_sur_case(t_simulation *sim, t_engin *engin, int conso)
         snprintf(texte, sizeof(texte), "Batterie faible du %s (%d %%) : allez sur une station (+).",
                  nom_engin(sim, engin), engin->batterie);
         ecrire_message(sim, texte);
+        signaler(sim, EVT_BATTERIE_FAIBLE);
     }
 }
 
@@ -793,6 +578,7 @@ void appliquer_commande(t_simulation *sim, t_commande cmd)
                 sim->engin_actif = DRONE;
                 ecrire_message(sim, "Vous pilotez le DRONE.");
             }
+            signaler(sim, EVT_CHANGER_ENGIN);
             break;
 
         case HAUT:
@@ -807,6 +593,7 @@ void appliquer_commande(t_simulation *sim, t_commande cmd)
             conso = consommation_deplacement(sim, engin);   /* avant un éventuel ramassage */
             if (!deplacer_engin(sim, engin, cmd)) {
                 ecrire_message(sim, "Deplacement impossible (obstacle, maison ou bord).");
+                signaler(sim, EVT_REFUS);
                 break;
             }
             sim->message[0] = '\0';
@@ -837,6 +624,7 @@ static void mettre_a_jour_engin(t_simulation *sim, t_engin *engin)
             engin->etat = OPERATIONNEL;
             snprintf(texte, sizeof(texte), "Le %s est recharge a 100 %%.", nom_engin(sim, engin));
             ecrire_message(sim, texte);
+            signaler(sim, EVT_RECHARGE_FINIE);
         }
         return;
     }
@@ -888,6 +676,9 @@ static void mettre_a_jour_technicien(t_simulation *sim)
 
     /* Libre (chez lui ou sur le retour) : une panne le fait partir */
     if ((tech->etat == A_LA_MAISON || tech->etat == RENTRE) && engin_en_attente(sim, &cible)) {
+        if (tech->etat == A_LA_MAISON) {
+            signaler(sim, EVT_TECHNICIEN_PART);
+        }
         tech->etat = VA_CHERCHER;
         tech->cible = cible;
         tech->attente_pas = 0;
@@ -922,6 +713,7 @@ static void mettre_a_jour_technicien(t_simulation *sim)
             engin->pos = tech->pos;   /* il porte l'engin */
             if (meme_position(tech->pos, tech->station)) {
                 demarrer_recharge(sim, engin);
+                signaler(sim, EVT_TECHNICIEN_DEPOSE);
                 tech->etat = RENTRE;
                 snprintf(texte, sizeof(texte), "Le %s est depose a la station ; le technicien rentre.",
                          nom_engin(sim, engin));
@@ -941,90 +733,8 @@ static void mettre_a_jour_technicien(t_simulation *sim)
     }
 }
 
-/* ---------- Pollution ---------- */
-
-/* Déchets restés au sol depuis plus de DELAI_POLLUTION (détectés ou non : ils polluent quand même) */
-int nb_dechets_qui_polluent(const t_simulation *sim)
-{
-    int i, n = 0;
-
-    if (sim == NULL) {
-        return 0;
-    }
-    for (i = 0; i < sim->nb_dechets; i++) {
-        if (sim->dechets[i].actif && sim->dechets[i].age >= DELAI_POLLUTION) {
-            n++;
-        }
-    }
-    return n;
-}
-
-int pollution_pourcent(const t_simulation *sim)
-{
-    if (sim == NULL) {
-        return 0;
-    }
-    return sim->pollution * 100 / POLLUTION_MAX;
-}
-
-/* Pollution "visée" : 10 % par déchet resté au sol plus de 20 s (au plus 100 %) */
-int pollution_visee(const t_simulation *sim)
-{
-    int cible = nb_dechets_qui_polluent(sim) * POLLUTION_PAR_DECHET;
-
-    if (cible > POLLUTION_MAX) {
-        cible = POLLUTION_MAX;
-    }
-    return cible;
-}
-
-/* La pollution monte peu à peu vers la pollution visée (0,1 % tous les 3 ticks, soit 10 % en 30 s),
- * et redescend plus vite quand on ramasse (10 % en 20 s). Un message prévient à 50 % et à 80 %. */
-static void mettre_a_jour_pollution(t_simulation *sim)
-{
-    int i, avant = pollution_pourcent(sim), apres, cible;
-
-    for (i = 0; i < sim->nb_dechets; i++) {
-        if (sim->dechets[i].actif) {
-            sim->dechets[i].age++;
-        }
-    }
-    cible = pollution_visee(sim);
-    if (sim->pollution < cible && sim->stats.nb_ticks % TICKS_MONTEE == 0) {
-        sim->pollution++;
-    }
-    if (sim->pollution > cible && sim->stats.nb_ticks % TICKS_DESCENTE == 0) {
-        sim->pollution--;
-    }
-    if (sim->pollution > sim->pollution_max) {
-        sim->pollution_max = sim->pollution;
-    }
-    apres = pollution_pourcent(sim);
-    if (avant < 50 && apres >= 50) {
-        ecrire_message(sim, "Attention : la pollution de la reserve atteint 50 % !");
-    } else if (avant < 80 && apres >= 80) {
-        ecrire_message(sim, "Alerte : reserve tres polluee (80 %) ! Ramassez vite les dechets.");
-    }
-}
-
-/* ---------- Pilote automatique (mode auto) ---------- */
-
-void basculer_mode_auto(t_simulation *sim)
-{
-    if (sim == NULL) {
-        return;
-    }
-    if (sim->mode_auto == 0) {
-        sim->mode_auto = 1;
-        ecrire_message(sim, "Mode automatique : le drone et le robot se debrouillent seuls.");
-    } else {
-        sim->mode_auto = 0;
-        ecrire_message(sim, "Mode automatique coupe : vous reprenez les commandes.");
-    }
-}
-
 /* Distance (en pas) de chaque case jusqu'à la station la plus proche, en volant ou en roulant */
-static void distances_aux_stations(const t_simulation *sim, int dist[NB_LIGNES][NB_COLONNES])
+void distances_aux_stations(const t_simulation *sim, int dist[NB_LIGNES][NB_COLONNES])
 {
     t_position file[NB_LIGNES * NB_COLONNES];
     int debut = 0, fin = 0, l, c, k;
@@ -1054,173 +764,6 @@ static void distances_aux_stations(const t_simulation *sim, int dist[NB_LIGNES][
     }
 }
 
-/* Lance un trajet sans message (le pilote automatique ne doit pas remplir la barre de messages).
- * Sauf vers une station, refuse si la batterie ne suffit pas pour y aller puis rejoindre une station. */
-static int trajet_auto(t_simulation *sim, t_engin *engin, t_position cible, int conso_aller, int conso_retour,
-                       int dist_station[NB_LIGNES][NB_COLONNES], int vers_station)
-{
-    int aller = distance_trajet(sim, engin->pos, cible, 0);
-    int retour = 0;
-
-    if (!vers_station) {
-        retour = dist_station[cible.lig][cible.col];   /* il faudra ensuite rejoindre une station */
-    }
-
-    /* vers une station, on y va toujours : au pire l'engin tombe en panne et le technicien le ramène */
-    if (aller <= 0 || retour < 0
-        || (!vers_station && engin->batterie < aller * conso_aller + retour * conso_retour + 6)) {
-        return 0;
-    }
-    engin->destination = cible;
-    engin->a_destination = 1;
-    engin->attente_pas = 0;
-    return 1;
-}
-
-/* La station la plus proche de l'engin (en distance de trajet) */
-static int vers_station(t_simulation *sim, t_engin *engin, int conso, int dist_station[NB_LIGNES][NB_COLONNES])
-{
-    t_position st;
-
-    if (sim->grille[engin->pos.lig][engin->pos.col] == STATION
-        || station_la_plus_proche(sim, engin->pos, &st) < 0) {
-        return 0;
-    }
-    return trajet_auto(sim, engin, st, conso, conso, dist_station, 1);
-}
-
-/* "Ancienneté" d'une zone 5x5 : moyenne du temps depuis le dernier scan de chaque case (plafonné à 5 min) */
-static int age_zone(const t_simulation *sim, int lig, int col)
-{
-    int dl, dc, n = 0, somme = 0, a;
-
-    for (dl = -2; dl <= 2; dl++) {
-        for (dc = -2; dc <= 2; dc++) {
-            if (est_dans_grille(lig + dl, col + dc) && case_franchissable(sim, lig + dl, col + dc)) {
-                a = sim->stats.nb_ticks - sim->dernier_passage[lig + dl][col + dc];
-                if (a > 3000) {
-                    a = 3000;   /* au-delà de 5 minutes, c'est "très vieux" de toute façon */
-                }
-                somme += a;
-                n++;
-            }
-        }
-    }
-    if (n == 0) {
-        return 0;
-    }
-    return somme / n;
-}
-
-/* Drone : il revient se recharger à temps ; sinon il va scanner la zone qu'il n'a pas vue depuis
- * le plus longtemps, sans aller trop loin (âge de la zone - distance). */
-static void auto_drone(t_simulation *sim, int dist_station[NB_LIGNES][NB_COLONNES])
-{
-    t_engin *d = &sim->drone;
-    int dist[NB_LIGNES][NB_COLONNES];
-    int l, c, meilleur = -1000000, score, age;
-    t_position cible = d->pos;
-
-    if (d->etat != OPERATIONNEL || d->a_destination) {
-        return;
-    }
-    if (dist_station[d->pos.lig][d->pos.col] >= 0
-        && d->batterie <= (dist_station[d->pos.lig][d->pos.col] + 4) * CONSO_DRONE) {
-        vers_station(sim, d, CONSO_DRONE, dist_station);
-        return;
-    }
-    calculer_distances(sim, d->pos, 0, dist);   /* depuis le drone vers toutes les cases */
-    for (l = 0; l < NB_LIGNES; l++) {
-        for (c = 0; c < NB_COLONNES; c++) {
-            if (dist[l][c] < 3 || sim->grille[l][c] == STATION || est_centre(sim->grille[l][c])
-                || dist_station[l][c] < 0
-                || d->batterie < (dist[l][c] + dist_station[l][c]) * CONSO_DRONE + 6) {
-                continue;
-            }
-            age = age_zone(sim, l, c);   /* cases non scannées depuis longtemps autour de la cible */
-            score = age - 5 * dist[l][c] + rand() % 20;   /* un peu de hasard pour départager */
-            if (score > meilleur) {
-                meilleur = score;
-                cible.lig = l;
-                cible.col = c;
-            }
-        }
-    }
-    if (meilleur == -1000000 || !trajet_auto(sim, d, cible, CONSO_DRONE, CONSO_DRONE, dist_station, 0)) {
-        vers_station(sim, d, CONSO_DRONE, dist_station);   /* plus assez de batterie pour explorer */
-    }
-}
-
-/* Robot : recharge si besoin, sinon le déchet repéré le plus proche (s'il reste de la place),
- * sinon le centre de tri qui accepte ce qu'il transporte. */
-static void auto_robot(t_simulation *sim, int dist_station[NB_LIGNES][NB_COLONNES])
-{
-    t_engin *r = &sim->robot;
-    int dist[NB_LIGNES][NB_COLONNES];
-    int charge = charge_totale(r), conso = CONSO_ROBOT_VIDE + charge * CONSO_ROBOT_PAR_DECHET;
-    int i, l, c, best = -1;
-    t_position cible = r->pos;
-
-    if (r->etat != OPERATIONNEL || r->a_destination) {
-        return;
-    }
-    if (dist_station[r->pos.lig][r->pos.col] >= 0
-        && r->batterie <= (dist_station[r->pos.lig][r->pos.col] + 6) * conso) {
-        vers_station(sim, r, conso, dist_station);
-        return;
-    }
-    calculer_distances(sim, r->pos, 0, dist);
-    if (charge < CAPACITE_ROBOT) {
-        for (i = 0; i < sim->nb_dechets; i++) {
-            t_position p = sim->dechets[i].pos;
-            if (sim->dechets[i].actif && sim->dechets[i].detecte && dist[p.lig][p.col] > 0
-                && (best < 0 || dist[p.lig][p.col] < best)) {
-                best = dist[p.lig][p.col];
-                cible = p;
-            }
-        }
-        if (best > 0 && trajet_auto(sim, r, cible, conso, conso + CONSO_ROBOT_PAR_DECHET, dist_station, 0)) {
-            return;
-        }
-    }
-    if (charge > 0) {
-        best = -1;
-        for (l = 0; l < NB_LIGNES; l++) {
-            for (c = 0; c < NB_COLONNES; c++) {
-                if (est_centre(sim->grille[l][c]) && r->charge[type_du_centre(sim->grille[l][c])] > 0
-                    && dist[l][c] > 0 && (best < 0 || dist[l][c] < best)) {
-                    best = dist[l][c];
-                    cible.lig = l;
-                    cible.col = c;
-                }
-            }
-        }
-        if (best > 0 && trajet_auto(sim, r, cible, conso, CONSO_ROBOT_VIDE, dist_station, 0)) {
-            return;
-        }
-        /* batterie pleine mais aucun centre "sûr" : on y va quand même (au pire, panne et technicien) */
-        if (best > 0 && r->batterie == BATTERIE_MAX) {
-            trajet_auto(sim, r, cible, conso, CONSO_ROBOT_VIDE, dist_station, 1);
-            return;
-        }
-    }
-    if (r->batterie < BATTERIE_MAX) {
-        /* rien de faisable avec cette batterie (ou rien à faire) : on se recharge pour être prêt */
-        vers_station(sim, r, conso, dist_station);
-    }
-}
-
-void piloter_automatiquement(t_simulation *sim)
-{
-    int dist_station[NB_LIGNES][NB_COLONNES];
-
-    if (sim == NULL || !sim->en_cours) {
-        return;
-    }
-    distances_aux_stations(sim, dist_station);
-    auto_drone(sim, dist_station);
-    auto_robot(sim, dist_station);
-}
 
 void avancer_temps(t_simulation *sim)
 {
@@ -1236,31 +779,4 @@ void avancer_temps(t_simulation *sim)
     faire_apparaitre_dechet(sim);
     mettre_a_jour_pollution(sim);
     sim->stats.nb_ticks++;
-}
-
-/* ---------- Informations pour l'affichage ---------- */
-
-int nb_dechets_en_attente_type(const t_simulation *sim, t_type_dechet type)
-{
-    int i, n = 0;
-
-    if (sim == NULL) {
-        return 0;
-    }
-    for (i = 0; i < sim->nb_dechets; i++) {
-        if (sim->dechets[i].actif && sim->dechets[i].detecte && sim->dechets[i].type == type) {
-            n++;
-        }
-    }
-    return n;
-}
-
-int nb_dechets_en_attente(const t_simulation *sim)
-{
-    int t, n = 0;
-
-    for (t = 0; t < NB_TYPES_DECHETS; t++) {
-        n += nb_dechets_en_attente_type(sim, (t_type_dechet) t);
-    }
-    return n;
 }

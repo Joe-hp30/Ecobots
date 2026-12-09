@@ -6,8 +6,8 @@
  * TICKS_PAR_SECONDE ticks par seconde, comme en console.
  *
  * Fonctions raylib utilisées pour la saisie :
- *   IsKeyDown (flèches et Z Q S D maintenues), IsKeyPressed (Tab, Entrée, Échap), GetCharPressed (A, M),
- *   GetCharPressed (lettres Z Q S D, quel que soit le clavier),
+ *   IsKeyDown (flèches et Z Q S D maintenues), IsKeyPressed (Tab, Entrée, Échap, F, V, F11),
+ *   GetCharPressed (lettres A et M, quel que soit le clavier),
  *   IsMouseButtonPressed (clic gauche) ; position_souris() convertit la souris dans la fenêtre agrandie.
  *
  * Fenêtre : SetConfigFlags, InitWindow, GetCurrentMonitor, GetMonitorWidth, GetMonitorHeight,
@@ -135,7 +135,7 @@ int main(void)
     int fin = 0;
 
     srand((unsigned int) time(NULL));
-    init_simulation(&sim);
+    init_simulation(&sim);   /* remplie pour de vrai au lancement d'une partie (menu) */
 
     ouvrir_fenetre();
     charger_ressources();   /* police : après InitWindow */
@@ -152,9 +152,15 @@ int main(void)
         switch (ecran) {
             case ECRAN_MENU:
                 if (IsKeyPressed(KEY_ENTER) || IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
-                    init_simulation(&sim);
+                    init_simulation_aleatoire(&sim);   /* nouvelle réserve tirée au hasard (E1) */
                     temps_accumule = 0.0f;
                     ecran = ECRAN_JEU;
+                    son_debut_partie();
+                } else if (IsKeyPressed(KEY_F)) {
+                    init_simulation(&sim);             /* réserve fixe, toujours la même */
+                    temps_accumule = 0.0f;
+                    ecran = ECRAN_JEU;
+                    son_debut_partie();
                 } else if (IsKeyPressed(KEY_ESCAPE)) {
                     fin = 1;
                 }
@@ -171,9 +177,10 @@ int main(void)
                     avancer_temps(&sim);   /* 10 ticks par seconde, quel que soit le nombre d'images */
                     temps_accumule -= duree_tick;
                 }
-                jouer_sons(&sim);
+                jouer_sons(&sim);   /* sons des événements de la simulation, et oiseaux */
                 if (!sim.en_cours) {
                     ecran = ECRAN_BILAN;
+                    son_fin_partie();
                 }
                 break;
 
