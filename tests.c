@@ -117,6 +117,52 @@ static void test_reserve_aleatoire(void)
     VERIFIER(!reserve_bien_proportionnee(&sim, raison, sizeof(raison)), "G7  refusee : deux batiments se touchent");
 }
 
+static void test_fleches_batterie_faible(void)
+{
+    t_simulation sim;
+    int k;
+
+    printf("Fleches avec une batterie presque vide (le technicien s'en occupe)\n");
+    init_test(&sim);
+    appliquer_commande(&sim, CHANGER_ENGIN);
+    placer(&sim.robot, 4, 4);
+    sim.robot.batterie = 2;
+    sim.robot.charge[VERRE] = 2;   /* 3 % par case : plus que ce qui reste */
+    appliquer_commande(&sim, DROITE);
+    VERIFIER(position_vaut(sim.robot.pos, 4, 5) && sim.robot.etat == EN_PANNE,
+             "F1  a 2 %, la fleche fait quand meme avancer : panne, le technicien part");
+    attendre_ticks(&sim, 1);
+    VERIFIER(sim.technicien.etat == VA_CHERCHER, "F1b le technicien est en route");
+
+    init_test(&sim);
+    placer(&sim.drone, 4, 4);
+    sim.drone.batterie = 10;
+    VERIFIER(definir_destination(&sim, 4, 30) == 0, "F2  au clic, un trajet trop long reste refuse");
+
+    /* En mode auto, le pilote ne reprend pas l'engin que le joueur dirige aux fleches */
+    init_test(&sim);
+    sim.prochaine_apparition = 100000;
+    appliquer_commande(&sim, MODE_AUTO);
+    placer(&sim.drone, 4, 4);
+    sim.drone.batterie = 8;
+    for (k = 0; k < 4; k++) {
+        appliquer_commande(&sim, DROITE);
+        attendre_ticks(&sim, 2);
+    }
+    VERIFIER(position_vaut(sim.drone.pos, 4, 8) && sim.drone.etat == EN_PANNE,
+             "F3  mode auto : le drone suit les fleches jusqu'a la panne");
+
+    init_test(&sim);
+    sim.prochaine_apparition = 100000;
+    appliquer_commande(&sim, MODE_AUTO);
+    placer(&sim.drone, 4, 4);
+    appliquer_commande(&sim, DROITE);
+    attendre_ticks(&sim, DUREE_REPRISE_EN_MAIN - 2);
+    VERIFIER(!sim.drone.a_destination, "F4  juste apres une fleche, le pilote auto laisse l'engin");
+    attendre_ticks(&sim, 3);
+    VERIFIER(sim.drone.a_destination, "F5  5 s plus tard, le pilote auto reprend l'engin");
+}
+
 static void test_evenements(void)
 {
     t_simulation sim;
@@ -636,6 +682,7 @@ int main(void)
     test_recharge();
     test_technicien();
     test_commandes();
+    test_fleches_batterie_faible();
     test_evenements();
     printf("\n%d test(s) reussi(s), %d echec(s)\n", nb_reussis, nb_echecs);
     return nb_echecs == 0 ? 0 : 1;

@@ -5,15 +5,14 @@
  *   zones rocheuses aux bords arrondis (pas de cases visibles).
  * - Arbres, montagnes, bâtiments et engins ont du relief : ils sont triés de haut en bas pour que
  *   ce qui est plus bas sur l'écran passe devant.
- * - La caméra suit l'engin piloté ; molette = zoom, clic droit maintenu = déplacer la vue,
- *   Espace = revenir sur l'engin, clic sur la mini-carte = aller à cet endroit.
+ * - Toute la réserve est visible, sur tout l'espace à gauche du panneau (pas de zoom).
  * Les cases du moteur ne changent pas : seul le dessin est arrondi. Le cadre de survol montre
  * la vraie case visée.
- * Monde : 1 case = TAILLE_CASE unités ; la caméra l'agrandit (zoom_monde).
+ * Monde : 1 case = TAILLE_CASE unités, comme dans la fenêtre virtuelle.
  *
  * Fonctions raylib utilisées ici (en plus de celles de raylib_outils.c) :
  *   LoadTextureFromImage, UnloadTexture, UnloadImage, DrawTexturePro, BeginScissorMode,
- *   EndScissorMode, GetMouseWheelMove, IsMouseButtonDown, GetMouseDelta, IsKeyPressed.
+ *   EndScissorMode.
  */
 
 #include <stdio.h>
@@ -24,20 +23,13 @@
 
 #define TC              ((float) TAILLE_CASE)
 #define ECH_TERRAIN     2                      /* pixels de l'image du sol par unité du monde */
-#define ZOOM_MIN        1.0f                   /* toute la carte visible */
-#define ZOOM_MAX        3.5f
-#define ZOOM_DEFAUT     2.0f                   /* environ 20 colonnes visibles */
-#define MINI_CASE       5                      /* taille d'une case sur la mini-carte */
 #define MAX_DECOR       (NB_LIGNES * NB_COLONNES * 4)
 #define MAX_DESSINS     (MAX_DECOR + MAX_DECHETS + 16)
 
 static int vue_classique = 0;                 /* 1 = ancienne vue (touche V) */
 static float pollution_vue = 0.0f;            /* pollution de 0 à 1, pour teinter le dessin */
-static float zoom_monde = ZOOM_DEFAUT;
-static Vector2 centre_vue = {NB_COLONNES * TAILLE_CASE / 2.0f, NB_LIGNES * TAILLE_CASE / 2.0f};
-static int camera_libre = 0;                  /* 1 = l'utilisateur a déplacé la vue */
 static int monde_pret = 0;
-static Texture2D tex_sol, tex_mini;
+static Texture2D tex_sol;
 static Texture2D tex_eau;   /* forme des lacs (blanc = eau), pour les teinter quand la réserve est polluée */
 
 /* Éléments de décor en relief, placés une fois pour toutes */
@@ -216,41 +208,6 @@ static void preparer_sol(const t_simulation *sim)
     UnloadImage(img);
 }
 
-/* Mini-carte : une petite image, un carré par case */
-static void preparer_minicarte(const t_simulation *sim)
-{
-    int w = NB_COLONNES * MINI_CASE, h = NB_LIGNES * MINI_CASE, x, y;
-    Color *pixels = (Color *) malloc(sizeof(Color) * w * h);
-    Image img;
-
-    if (pixels == NULL) {
-        return;
-    }
-    for (y = 0; y < h; y++) {
-        for (x = 0; x < w; x++) {
-            t_case t = sim->grille[y / MINI_CASE][x / MINI_CASE];
-            Color c = C_HERBE;
-            switch (t) {
-                case FORET:   c = rgb(47, 106, 54); break;
-                case FALAISE: c = rgb(154, 145, 132); break;
-                case EAU:     c = C_EAU; break;
-                case STATION: c = C_STATION; break;
-                case MAISON:  c = C_TOIT; break;
-                case CENTRE_PLASTIQUE: case CENTRE_VERRE: case CENTRE_METAL: c = C_TYPE[type_du_centre(t)]; break;
-                default: break;
-            }
-            pixels[y * w + x] = c;
-        }
-    }
-    img.data = pixels;
-    img.width = w;
-    img.height = h;
-    img.mipmaps = 1;
-    img.format = PIXELFORMAT_UNCOMPRESSED_R8G8B8A8;
-    tex_mini = LoadTextureFromImage(img);
-    UnloadImage(img);
-}
-
 /* Ajoute un élément de décor (s'il reste de la place dans le tableau) */
 static void ajouter_decor(t_type_decor type, float x, float y, float a, float b, float c)
 {
@@ -315,9 +272,7 @@ static void preparer_monde(const t_simulation *sim)
     }
     liberer_monde();
     memcpy(grille_preparee, sim->grille, sizeof(grille_preparee));
-    camera_libre = 0;   /* nouvelle partie : la caméra suit de nouveau l'engin piloté */
     preparer_sol(sim);
-    preparer_minicarte(sim);
     preparer_decor(sim);
     monde_pret = 1;
 }
@@ -327,7 +282,6 @@ void liberer_monde(void)
     if (monde_pret) {
         UnloadTexture(tex_sol);
         UnloadTexture(tex_eau);
-        UnloadTexture(tex_mini);
         monde_pret = 0;
     }
 }
@@ -675,164 +629,30 @@ static void trier_dessins(int n)
     }
 }
 
-/* Zone de la carte dans la fenêtre virtuelle, et place de la mini-carte */
+/* Zone de la carte dans la fenêtre virtuelle : toute la carte, à l'échelle 1 (une case = 32 unités),
+ * sans zoom ni déplacement de la vue */
 static Rectangle zone_carte(void)
 {
     return rect(0, bandeau, LARGEUR_GRILLE, HAUTEUR_GRILLE);
 }
 
-static Rectangle zone_minicarte(void)
-{
-    Rectangle z = zone_carte();
-    float w = NB_COLONNES * MINI_CASE, h = NB_LIGNES * MINI_CASE;
-    return rect(z.x + z.width - w - 20, z.y + 12, w + 8, h + 8);
-}
-
-static int dans_rect(float x, float y, Rectangle r)
-{
-    return x >= r.x && y >= r.y && x < r.x + r.width && y < r.y + r.height;
-}
-
-/* Taille de la zone visible, en unités du monde */
-static Vector2 taille_vue(void)
-{
-    Rectangle z = zone_carte();
-    return point(z.width / zoom_monde, z.height / zoom_monde);
-}
-
-static void borner_camera(void)
-{
-    Vector2 v = taille_vue();
-    float lw = NB_COLONNES * TC, lh = NB_LIGNES * TC;
-
-    /* en largeur : la vue ne doit pas dépasser à gauche ni à droite de la carte */
-    if (lw <= v.x) {
-        centre_vue.x = lw / 2;   /* la carte est plus petite que la vue : on la centre */
-    } else if (centre_vue.x < v.x / 2) {
-        centre_vue.x = v.x / 2;
-    } else if (centre_vue.x > lw - v.x / 2) {
-        centre_vue.x = lw - v.x / 2;
-    }
-    /* même chose en hauteur */
-    if (lh <= v.y) {
-        centre_vue.y = lh / 2;
-    } else if (centre_vue.y < v.y / 2) {
-        centre_vue.y = v.y / 2;
-    } else if (centre_vue.y > lh - v.y / 2) {
-        centre_vue.y = lh - v.y / 2;
-    }
-}
-
-/* Fenêtre virtuelle -> monde */
-static Vector2 vers_monde(float x, float y)
-{
-    Rectangle z = zone_carte();
-    return point(centre_vue.x + (x - (z.x + z.width / 2)) / zoom_monde, centre_vue.y + (y - (z.y + z.height / 2)) / zoom_monde);
-}
-
-void mettre_a_jour_camera(const t_simulation *sim)
-{
-    int x, y;
-    float molette = GetMouseWheelMove();
-    Rectangle mini = zone_minicarte();
-
-    if (vue_classique) {
-        return;
-    }
-    position_souris(&x, &y);
-    if (molette != 0.0f && dans_rect((float) x, (float) y, zone_carte())) {
-        /* zoom vers la souris : le point visé reste sous le curseur */
-        Vector2 avant = vers_monde((float) x, (float) y), apres;
-        if (molette > 0) {
-            zoom_monde = zoom_monde * 1.15f;   /* molette vers l'avant : on s'approche */
-        } else {
-            zoom_monde = zoom_monde / 1.15f;   /* vers l'arrière : on s'éloigne */
-        }
-        if (zoom_monde < ZOOM_MIN) {
-            zoom_monde = ZOOM_MIN;
-        }
-        if (zoom_monde > ZOOM_MAX) {
-            zoom_monde = ZOOM_MAX;
-        }
-        apres = vers_monde((float) x, (float) y);
-        if (camera_libre) {
-            centre_vue.x += avant.x - apres.x;
-            centre_vue.y += avant.y - apres.y;
-        }
-    }
-    if (IsMouseButtonDown(MOUSE_BUTTON_RIGHT)) {   /* clic droit maintenu : déplacer la vue */
-        Vector2 d = GetMouseDelta();
-        if (d.x != 0.0f || d.y != 0.0f) {
-            camera_libre = 1;
-            centre_vue.x -= d.x / (camera.zoom * zoom_monde);
-            centre_vue.y -= d.y / (camera.zoom * zoom_monde);
-        }
-    }
-    if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && dans_rect((float) x, (float) y, mini)) {
-        camera_libre = 1;
-        centre_vue.x = (x - mini.x - 4) / MINI_CASE * TC;
-        centre_vue.y = (y - mini.y - 4) / MINI_CASE * TC;
-    }
-    if (IsKeyPressed(KEY_SPACE) || IsKeyPressed(KEY_TAB)) {
-        camera_libre = 0;   /* revenir sur l'engin piloté */
-    }
-    if (!camera_libre && sim != NULL) {
-        const t_suivi *s = &suivis[SUIVI_ROBOT];
-        if (sim->engin_actif == DRONE) {
-            s = &suivis[SUIVI_DRONE];
-        }
-        if (s->connu) {
-            float k = GetFrameTime() * 3.0f;
-            if (k > 1.0f) k = 1.0f;
-            centre_vue.x += (s->p.x - centre_vue.x) * k;
-            centre_vue.y += (s->p.y - centre_vue.y) * k;
-        }
-    }
-    borner_camera();
-}
-
 int souris_vers_case_monde(int x, int y, t_position *p)
 {
-    Vector2 m;
+    Rectangle z = zone_carte();
 
-    if (!dans_rect((float) x, (float) y, zone_carte()) || dans_rect((float) x, (float) y, zone_minicarte())) {
+    if (x < z.x || y < z.y || x >= z.x + z.width || y >= z.y + z.height) {
         return 0;
     }
-    m = vers_monde((float) x, (float) y);
-    if (m.x < 0 || m.y < 0) {
-        return 0;
-    }
-    p->lig = (int) (m.y / TC);
-    p->col = (int) (m.x / TC);
+    p->lig = (int) ((y - z.y) / TC);
+    p->col = (int) ((x - z.x) / TC);
     return est_dans_grille(p->lig, p->col);
-}
-
-static void dessiner_minicarte(const t_simulation *sim)
-{
-    Rectangle r = zone_minicarte();
-    Vector2 v = taille_vue();
-    float k = (float) MINI_CASE / TC;
-    int i;
-
-    rect_arrondi(r.x - 4, r.y - 4, r.width + 8, r.height + 8, 10, Fade(WHITE, 0.92f));
-    DrawTexturePro(tex_mini, rect(0, 0, (float) tex_mini.width, (float) tex_mini.height),
-                   rect(r.x + 4, r.y + 4, r.width - 8, r.height - 8), point(0, 0), 0.0f, WHITE);
-    for (i = 0; i < sim->nb_dechets; i++) {
-        if (sim->dechets[i].actif && sim->dechets[i].detecte) {
-            DrawRectangleRec(rect(r.x + 4 + sim->dechets[i].pos.col * MINI_CASE, r.y + 4 + sim->dechets[i].pos.lig * MINI_CASE, MINI_CASE, MINI_CASE), C_TYPE[sim->dechets[i].type]);
-        }
-    }
-    DrawCircleV(point(r.x + 4 + suivis[SUIVI_ROBOT].p.x * k, r.y + 4 + suivis[SUIVI_ROBOT].p.y * k), 4, C_ROBOT);
-    DrawCircleV(point(r.x + 4 + suivis[SUIVI_DRONE].p.x * k, r.y + 4 + suivis[SUIVI_DRONE].p.y * k), 4, C_DRONE);
-    DrawRectangleLinesEx(rect(r.x + 4 + (centre_vue.x - v.x / 2) * k, r.y + 4 + (centre_vue.y - v.y / 2) * k, v.x * k, v.y * k), 1.5f, WHITE);
 }
 
 void dessiner_vue_monde(const t_simulation *sim, int souris_x, int souris_y)
 {
     const t_engin *pilote = engin_suivi(sim);
     Rectangle z = zone_carte();
-    Vector2 v = taille_vue(), coin;
-    Rectangle vue;
+    Rectangle vue = rect(0, 0, NB_COLONNES * TC, NB_LIGNES * TC);   /* toute la carte est visible */
     Camera2D cm;
     t_suivi *sd, *sr, *st = NULL;
     t_position survol;
@@ -847,22 +667,18 @@ void dessiner_vue_monde(const t_simulation *sim, int souris_x, int souris_y)
     } else {
         suivis[SUIVI_TECH].connu = 0;
     }
-    borner_camera();
-    coin = point(centre_vue.x - v.x / 2, centre_vue.y - v.y / 2);
-    vue = rect(coin.x, coin.y, v.x, v.y);
 
-    /* caméra du monde = caméra de la fenêtre virtuelle + zoom et déplacement de la vue */
-    cm.target = centre_vue;
-    cm.offset = point(camera.offset.x + (z.x + z.width / 2) * camera.zoom, camera.offset.y + (z.y + z.height / 2) * camera.zoom);
+    /* caméra du monde = caméra de la fenêtre virtuelle, décalée sous le bandeau */
+    cm.target = point(0, 0);
+    cm.offset = point(camera.offset.x + z.x * camera.zoom, camera.offset.y + z.y * camera.zoom);
     cm.rotation = 0.0f;
-    cm.zoom = camera.zoom * zoom_monde;
+    cm.zoom = camera.zoom;
 
     EndMode2D();
     BeginScissorMode((int) (camera.offset.x + z.x * camera.zoom), (int) (camera.offset.y + z.y * camera.zoom),
                      (int) (z.width * camera.zoom + 1), (int) (z.height * camera.zoom + 1));
     ClearBackground(rgb(14, 26, 18));
     BeginMode2D(cm);
-    echelle_texte = zoom_monde;
 
     /* le sol, puis l'eau qui bouge et les petites herbes */
     DrawRectangleRec(rect(0, NB_LIGNES * TC, NB_COLONNES * TC, 6), rgb(28, 54, 36));
@@ -980,14 +796,7 @@ void dessiner_vue_monde(const t_simulation *sim, int souris_x, int souris_y)
         drone_monde(sd->p, couleur_si(sim->drone.etat == EN_PANNE, C_EN_PANNE, C_DRONE), sd->cap, sim->drone.etat == OPERATIONNEL);
     }
 
-    echelle_texte = 1.0f;
     EndMode2D();
     EndScissorMode();
     BeginMode2D(camera);
-
-    dessiner_minicarte(sim);
-    /* aide de la caméra, en bas à gauche de la carte */
-    rect_arrondi(z.x + 12, z.y + z.height - 40, 470, 28, 14, Fade(C_VERT_FONCE, 0.75f));
-    texte_g("Molette : zoom   ·   Clic droit : déplacer   ·   Espace : recentrer", z.x + 26, z.y + z.height - 26,
-            17, 0, WHITE);
 }
