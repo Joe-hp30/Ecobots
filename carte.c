@@ -369,13 +369,14 @@ static void boucher_poches(t_simulation *sim)
     }
 }
 
-/* Une case convient à un bâtiment si elle est libre, ne touche aucun autre bâtiment et a au moins
- * 3 voisines libres (pour qu'on puisse y arriver et en repartir). */
+/* Une case convient à un bâtiment si elle est libre, pas au bord de la carte, ne touche aucun autre
+ * bâtiment et a au moins 3 voisines libres (pour qu'on puisse y arriver et en repartir). */
 static int case_pour_batiment(const t_simulation *sim, int l, int c)
 {
     int k, libres = 0;
 
-    if (sim->grille[l][c] != LIBRE || batiment_voisin(sim, l, c)) {
+    if (l == 0 || c == 0 || l == NB_LIGNES - 1 || c == NB_COLONNES - 1
+        || sim->grille[l][c] != LIBRE || batiment_voisin(sim, l, c)) {
         return 0;
     }
     for (k = 0; k < 4; k++) {

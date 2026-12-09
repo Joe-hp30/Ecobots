@@ -290,8 +290,7 @@ int faire_apparaitre_dechet(t_simulation *sim);       /* appelé à chaque tick 
 void placer_dechets_depart(t_simulation *sim);
 int delai_apparition(int au_sol);                     /* ticks avant le prochain déchet (valeur moyenne) */
 int nb_dechets_au_sol(const t_simulation *sim);       /* détectés ou non */
-int nb_dechets_en_attente(const t_simulation *sim);   /* détectés, pas encore ramassés */
-int nb_dechets_en_attente_type(const t_simulation *sim, t_type_dechet type);
+int nb_dechets_en_attente_type(const t_simulation *sim, t_type_dechet type);   /* détectés, pas ramassés */
 const char *nom_type_dechet(t_type_dechet type);
 
 /* ---------- Pollution (dechets.c) ---------- */

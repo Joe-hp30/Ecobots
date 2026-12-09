@@ -79,16 +79,6 @@ int nb_dechets_en_attente_type(const t_simulation *sim, t_type_dechet type)
     return n;
 }
 
-int nb_dechets_en_attente(const t_simulation *sim)
-{
-    int t, n = 0;
-
-    for (t = 0; t < NB_TYPES_DECHETS; t++) {
-        n += nb_dechets_en_attente_type(sim, (t_type_dechet) t);
-    }
-    return n;
-}
-
 /* ---------- Drone : détection ---------- */
 
 /* Scanne la case du drone et ses 8 voisines. Renvoie le nombre de NOUVEAUX déchets détectés. */
