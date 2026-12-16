@@ -3,73 +3,30 @@
  *
  * Chaque case est dessinée en deux couches : le sol, puis le décor (herbe, arbres, montagnes,
  * vagues, bâtiments), qui peut déborder un peu sur les cases voisines. Les engins glissent
- * doucement de case en case (position_fluide) pendant que le moteur, lui, les fait sauter.
+ * doucement de case en case (suivre(), dans raylib_outils.c) pendant que le moteur les fait sauter.
  */
 
-#include <stdio.h>
+#include <stddef.h>
 #include <math.h>
 #include "raylib_outils.h"
 
 /* ---------- Coordonnées ---------- */
 
+/* Coin en haut à gauche d'une case à l'écran (la carte commence sous le bandeau) */
 static float ecran_x(int col) { return (float) (col * TAILLE_CASE); }
 static float ecran_y(int lig) { return bandeau + (float) (lig * TAILLE_CASE); }
 
-static Vector2 centre_case(t_position p)
+/* Centre d'une case à l'écran */
+static Vector2 centre_ecran(t_position p)
 {
     return point(ecran_x(p.col) + TAILLE_CASE / 2.0f, ecran_y(p.lig) + TAILLE_CASE / 2.0f);
 }
 
-int souris_vers_case_classique(int x, int y, t_position *p)
-{
-    int lig, col;
-
-    if (p == NULL || x < 0 || y < bandeau || x >= LARGEUR_GRILLE) {
-        return 0;
-    }
-    lig = (int) ((y - bandeau) / TAILLE_CASE);
-    col = x / TAILLE_CASE;
-    if (!est_dans_grille(lig, col)) {
-        return 0;
-    }
-    p->lig = lig;
-    p->col = col;
-    return 1;
-}
-
-/* Déplacements fluides : la simulation fait sauter les engins de case en case,
- * l'affichage les fait glisser doucement vers leur nouvelle case. */
-static Vector2 pos_affichee[NB_SUIVIS];
-static int pos_connue[NB_SUIVIS] = {0};
-
+/* Position affichée (fluide) d'un engin ou du technicien, à l'écran */
 static Vector2 position_fluide(int qui, t_position case_reelle)
 {
-    Vector2 cible = centre_case(case_reelle);
-    Vector2 *p = &pos_affichee[qui];
-    float dx = cible.x - p->x, dy = cible.y - p->y;
-    float distance = sqrtf(dx * dx + dy * dy);
-    float pas = 5.2f * TAILLE_CASE * GetFrameTime();   /* vitesse constante : environ 5 cases par seconde */
-
-    if (qui == SUIVI_TECH) {
-        pas = 3.5f * TAILLE_CASE * GetFrameTime();      /* le technicien marche moins vite */
-    }
-
-    /* première fois, ou saut trop grand (nouvelle partie) : on y va directement */
-    if (!pos_connue[qui] || distance > 3.0f * TAILLE_CASE) {
-        *p = cible;
-        pos_connue[qui] = 1;
-        return *p;
-    }
-    if (distance > 1.2f * TAILLE_CASE) {
-        pas = pas * 2.0f;   /* en retard : il rattrape */
-    }
-    if (distance <= pas) {
-        *p = cible;
-    } else {
-        p->x = p->x + dx / distance * pas;
-        p->y = p->y + dy / distance * pas;
-    }
-    return *p;
+    Vector2 p = suivre(qui, case_reelle)->p;
+    return point(p.x, p.y + bandeau);
 }
 
 /* ---------- Terrain ---------- */
@@ -218,7 +175,7 @@ static void dessiner_decor(t_case terrain, int lig, int col)
 
 static void dessiner_dechet(const t_dechet *d)
 {
-    Vector2 c = centre_case(d->pos);
+    Vector2 c = centre_ecran(d->pos);
     float t = temps() + (float) (d->pos.lig * 3 + d->pos.col);
 
     DrawCircleV(c, 11.0f + 1.5f * sinf(t * 2.5f), Fade(C_TYPE[d->type], 0.25f));
@@ -228,34 +185,27 @@ static void dessiner_dechet(const t_dechet *d)
 
 /* ---------- Engins et technicien ---------- */
 
-/* qui : SUIVI_DRONE (drone du joueur) ou SUIVI_DRONE2 (renfort) ; couleur : couleur du drone */
-static void dessiner_drone(const t_engin *drone, int pilote, int qui, Color couleur)
+/* Un drone ou un robot (sauf s'il est porté par le technicien : il est dessiné dans ses bras) */
+static void dessiner_engin(const t_engin *engin, int pilote, Color couleur)
 {
-    Vector2 c = position_fluide(qui, drone->pos);
-    int vole = (drone->etat == OPERATIONNEL);
-    Vector2 corps = c;
+    Vector2 c = position_fluide(engin->type, engin->pos), corps = c;
+    int vole = (engin->etat == OPERATIONNEL);
 
-    if (drone->etat == TRANSPORTE) {
-        return;   /* dessiné dans les bras du technicien */
-    }
-    if (vole) {
-        corps.y -= 3.0f + 1.5f * sinf(temps() * 4.0f);   /* il flotte au-dessus du sol */
-    }
-    ombre(c.x + 3, c.y + 11, 10, 3.5f);
-    dessiner_etat(drone, c, pilote);
-    icone_drone(corps, couleur_si(vole || drone->etat == EN_RECHARGE, couleur, C_EN_PANNE), 1.0f, vole);
-}
-
-static void dessiner_robot(const t_engin *robot, int pilote, int qui, Color couleur)
-{
-    Vector2 c = position_fluide(qui, robot->pos);
-
-    if (robot->etat == TRANSPORTE) {
+    if (engin->etat == TRANSPORTE) {
         return;
     }
-    ombre(c.x, c.y + 11, 13, 3.5f);
-    dessiner_etat(robot, c, pilote);
-    icone_robot(c, couleur_si(robot->etat == EN_PANNE, C_EN_PANNE, couleur), 1.0f, robot->charge);
+    if (est_un_drone(engin)) {
+        if (vole) {
+            corps.y -= 3.0f + 1.5f * sinf(temps() * 4.0f);   /* il flotte au-dessus du sol */
+        }
+        ombre(c.x + 3, c.y + 11, 10, 3.5f);
+        dessiner_etat(engin, c, pilote);
+        icone_drone(corps, couleur_si(vole || engin->etat == EN_RECHARGE, couleur, C_EN_PANNE), 1.0f, vole);
+    } else {
+        ombre(c.x, c.y + 11, 13, 3.5f);
+        dessiner_etat(engin, c, pilote);
+        icone_robot(c, couleur_si(engin->etat == EN_PANNE, C_EN_PANNE, couleur), 1.0f, engin->charge, 1.0f);
+    }
 }
 
 static void dessiner_technicien(const t_simulation *sim)
@@ -264,18 +214,18 @@ static void dessiner_technicien(const t_simulation *sim)
     Vector2 c;
 
     if (tech->etat == A_LA_MAISON) {
-        pos_connue[SUIVI_TECH] = 0;   /* il est dans sa maison */
+        suivis[SUIVI_TECH].connu = 0;   /* il est dans sa maison */
         return;
     }
     c = position_fluide(SUIVI_TECH, tech->pos);
     ombre(c.x, c.y + 12, 8, 3);
     if (tech->etat == RAMENE) {   /* il porte l'engin en panne au-dessus de sa tête */
         Vector2 e = {c.x, c.y - 16};
-        const t_engin *porte = engin_de_type((t_simulation *) sim, tech->cible);
-        if (est_un_drone(sim, porte)) {
+        const t_engin *porte = &sim->engins[tech->cible];
+        if (est_un_drone(porte)) {
             icone_drone(e, C_EN_PANNE, 0.75f, 0);
         } else {
-            icone_robot(e, C_EN_PANNE, 0.75f, porte->charge);
+            icone_robot(e, C_EN_PANNE, 0.75f, porte->charge, 1.0f);
         }
     }
     icone_technicien(c, 1.0f, 1);
@@ -294,14 +244,14 @@ static void dessiner_trajet(const t_simulation *sim, const t_engin *engin, Color
     }
     for (pas = 0; pas < NB_LIGNES * NB_COLONNES; pas++) {
         suivant = prochain_pas(sim, p, engin->destination, 0);
-        if (suivant.lig == p.lig && suivant.col == p.col) {
+        if (meme_position(suivant, p)) {
             break;
         }
         p = suivant;
-        DrawCircleV(centre_case(p), 3.0f, Fade(WHITE, 0.85f));
-        DrawCircleV(centre_case(p), 2.0f, couleur);
+        DrawCircleV(centre_ecran(p), 3.0f, Fade(WHITE, 0.85f));
+        DrawCircleV(centre_ecran(p), 2.0f, couleur);
     }
-    c = centre_case(engin->destination);
+    c = centre_ecran(engin->destination);
     DrawRing(c, 9.0f + 2.0f * sinf(t * 4.0f), 11.5f + 2.0f * sinf(t * 4.0f), 0.0f, 360.0f, 32, couleur);
     ligne(c.x - 4, c.y - 4, c.x + 4, c.y + 4, 2.5f, couleur);
     ligne(c.x - 4, c.y + 4, c.x + 4, c.y - 4, 2.5f, couleur);
@@ -309,13 +259,12 @@ static void dessiner_trajet(const t_simulation *sim, const t_engin *engin, Color
 
 /* ---------- La vue entière ---------- */
 
-void dessiner_vue_classique(const t_simulation *sim, int souris_x, int souris_y)
+void dessiner_vue_classique(const t_simulation *sim, t_position *survol)
 {
-    const t_engin *pilote = engin_suivi(sim);
-    t_position survol;
+    const t_engin *e = sim->engins;
     int lig, col, i;
 
-    /* ancienne vue (touche V) : carte entière, vue de dessus */
+    /* le sol de toutes les cases, puis le décor (qui peut déborder sur les voisines) */
     for (lig = 0; lig < NB_LIGNES; lig++) {
         for (col = 0; col < NB_COLONNES; col++) {
             dessiner_sol(sim->grille[lig][col], lig, col);
@@ -334,24 +283,25 @@ void dessiner_vue_classique(const t_simulation *sim, int souris_x, int souris_y)
     }
 
     /* case survolée : cadre blanc, ou rouge si l'engin ne peut pas y aller */
-    if (souris_vers_case_classique(souris_x, souris_y, &survol)) {
-        int ok = case_franchissable(sim, survol.lig, survol.col);
-        DrawRectangleLinesEx(rect(ecran_x(survol.col) + 1, ecran_y(survol.lig) + 1, TAILLE_CASE - 2, TAILLE_CASE - 2), 2.5f,
-                             couleur_si(ok, Fade(WHITE, 0.9f), C_BAT_FAIBLE));
+    if (survol != NULL) {
+        int ok = case_franchissable(sim, survol->lig, survol->col);
+        DrawRectangleLinesEx(rect(ecran_x(survol->col) + 1, ecran_y(survol->lig) + 1, TAILLE_CASE - 2, TAILLE_CASE - 2),
+                             2.5f, couleur_si(ok, Fade(WHITE, 0.9f), C_BAT_FAIBLE));
     }
 
-    dessiner_trajet(sim, pilote, couleur_si(sim->engin_actif == DRONE, C_DRONE, C_ROBOT));
-    dessiner_robot(&sim->robot, sim->engin_actif == ROBOT, SUIVI_ROBOT, C_ROBOT);
-    if (sim->robot_renfort.en_service) {
-        dessiner_robot(&sim->robot_renfort, 0, SUIVI_ROBOT2, C_ROBOT_RENFORT);
-    } else {
-        pos_connue[SUIVI_ROBOT2] = 0;
+    dessiner_trajet(sim, &e[sim->engin_actif], couleur_si(sim->engin_actif == DRONE, C_DRONE, C_ROBOT));
+    for (i = 0; i < NB_ENGINS; i++) {   /* un renfort rangé au garage n'est pas sur la carte */
+        if (!e[i].en_service) {
+            suivis[i].connu = 0;
+        }
+    }
+    dessiner_engin(&e[ROBOT], sim->engin_actif == ROBOT, C_ROBOT);
+    if (e[ROBOT_RENFORT].en_service) {
+        dessiner_engin(&e[ROBOT_RENFORT], 0, C_ROBOT_RENFORT);
     }
     dessiner_technicien(sim);
-    if (sim->drone_renfort.en_service) {
-        dessiner_drone(&sim->drone_renfort, 0, SUIVI_DRONE2, C_DRONE_RENFORT);
-    } else {
-        pos_connue[SUIVI_DRONE2] = 0;
+    if (e[DRONE_RENFORT].en_service) {
+        dessiner_engin(&e[DRONE_RENFORT], 0, C_DRONE_RENFORT);
     }
-    dessiner_drone(&sim->drone, sim->engin_actif == DRONE, SUIVI_DRONE, C_DRONE);   /* en dernier : il vole */
+    dessiner_engin(&e[DRONE], sim->engin_actif == DRONE, C_DRONE);   /* en dernier : il vole */
 }

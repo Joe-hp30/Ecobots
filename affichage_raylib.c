@@ -26,15 +26,22 @@ void liberer_ressources(void)
     liberer_polices();
 }
 
+/* Convertit une position de la souris (fenêtre virtuelle) en case : la carte commence sous le bandeau */
 int souris_vers_case(int x, int y, t_position *p)
 {
-    if (p == NULL) {
+    if (x < 0 || y < bandeau) {
         return 0;
     }
-    if (vue_classique_active()) {
-        return souris_vers_case_classique(x, y, p);
-    }
-    return souris_vers_case_monde(x, y, p);
+    p->lig = (int) ((y - bandeau) / TAILLE_CASE);
+    p->col = x / TAILLE_CASE;
+    return est_dans_grille(p->lig, p->col);
+}
+
+static int vue_classique = 0;   /* 0 : vue « Factorio » (par défaut), 1 : ancienne vue (touche V) */
+
+void basculer_vue(void)
+{
+    vue_classique = !vue_classique;
 }
 
 /* ---------- Bandeau, message et panneau ---------- */
@@ -60,9 +67,7 @@ static void pastille(float x_droite, float cy, const char *s, float taille, Colo
 
     rect_arrondi(x_droite - w, cy - 14, w, 28, 14, fond);
     texte_c(s, x_droite - w / 2, cy, taille, 1, encre);
-    if (x_gauche != NULL) {
-        *x_gauche = x_droite - w;
-    }
+    *x_gauche = x_droite - w;   /* la pastille suivante se mettra à gauche de celle-ci */
 }
 
 static void dessiner_bandeau(const t_simulation *sim)
@@ -113,8 +118,9 @@ static Color couleur_batterie(int batterie)
 }
 
 /* Une ligne "engin" du panneau (56 px de haut) : icône, nom, état, jauge de batterie */
-static void ligne_engin(float x, float y, float w, const t_engin *engin, int pilote, int est_drone)
+static void ligne_engin(float x, float y, float w, const t_engin *engin, int pilote)
 {
+    int est_drone = est_un_drone(engin);
     char texte[48];
     Color accent = couleur_si(est_drone, C_DRONE, C_ROBOT);
     float bx = x + 54, bw = w - 54 - 72;
@@ -127,7 +133,7 @@ static void ligne_engin(float x, float y, float w, const t_engin *engin, int pil
     if (est_drone) {
         icone_drone(point(x + 31, y + 28), couleur_si(hors_service, C_EN_PANNE, C_DRONE), 0.85f, engin->etat == OPERATIONNEL);
     } else {
-        icone_robot(point(x + 31, y + 30), couleur_si(hors_service, C_EN_PANNE, C_ROBOT), 0.9f, engin->charge);
+        icone_robot(point(x + 31, y + 30), couleur_si(hors_service, C_EN_PANNE, C_ROBOT), 0.9f, engin->charge, 1.0f);
     }
     texte_g(texte_si(est_drone, "Drone", "Robot"), bx, y + 16, 24, 1, C_TEXTE);
 
@@ -241,11 +247,11 @@ static void texte_une_ligne(const char *s, float x, float cy, float largeur, flo
 static void carte_renforts(const t_simulation *sim, float x, float y, float w)
 {
     char texte[96];
-    const t_engin *d2 = &sim->drone_renfort, *r2 = &sim->robot_renfort;
+    const t_engin *d2 = &sim->engins[DRONE_RENFORT], *r2 = &sim->engins[ROBOT_RENFORT];
 
     carte(x, y, w, 62);
     icone_drone(point(x + 22, y + 24), C_DRONE_RENFORT, 0.6f, d2->en_service && d2->etat == OPERATIONNEL);
-    icone_robot(point(x + 38, y + 42), C_ROBOT_RENFORT, 0.6f, r2->charge);
+    icone_robot(point(x + 38, y + 42), C_ROBOT_RENFORT, 0.6f, r2->charge, 1.0f);
     texte_g("Renforts", x + 54, y + 20, 23, 1, C_TEXTE);
     if (nb_renforts_en_service(sim) == 0) {
         snprintf(texte, sizeof(texte), "%s", texte_si(sim->mode_auto, "Au garage : sortent si pollution > 50 %",
@@ -261,7 +267,8 @@ static void carte_renforts(const t_simulation *sim, float x, float y, float w)
 static void dessiner_panneau(const t_simulation *sim)
 {
     const t_technicien *tech = &sim->technicien;
-    const char *cible = nom_engin(sim, engin_de_type((t_simulation *) sim, tech->cible));
+    const t_engin *robot = &sim->engins[ROBOT];
+    const char *cible = nom_engin(&sim->engins[tech->cible]);
     /* Le panneau est dessiné avec une largeur de LARGEUR_PANNEAU, puis affiché à ECHELLE_PANNEAU (85 %) :
      * il prend moins de place à l'écran, et il a plus de hauteur pour ses cartes. */
     float hauteur = HAUTEUR_GRILLE / ECHELLE_PANNEAU;
@@ -287,8 +294,8 @@ static void dessiner_panneau(const t_simulation *sim)
     /* --- Engins --- */
     carte(x, y, w, 184);
     texte_g("Engins", x + 14, y + 20, 26, 1, C_TEXTE);
-    ligne_engin(x, y + 36, w, &sim->drone, sim->engin_actif == DRONE, 1);
-    ligne_engin(x, y + 96, w, &sim->robot, sim->engin_actif == ROBOT, 0);
+    ligne_engin(x, y + 36, w, &sim->engins[DRONE], sim->engin_actif == DRONE);
+    ligne_engin(x, y + 96, w, robot, sim->engin_actif == ROBOT);
     /* benne du robot */
     texte_g("Benne", x + 54, y + 168, 19, 0, C_TEXTE_DOUX);
     for (k = 0; k < CAPACITE_ROBOT; k++) {
@@ -296,12 +303,12 @@ static void dessiner_panneau(const t_simulation *sim)
     }
     slot = 0;
     for (t = 0; t < NB_TYPES_DECHETS; t++) {
-        for (k = 0; k < sim->robot.charge[t] && slot < CAPACITE_ROBOT; k++, slot++) {
+        for (k = 0; k < robot->charge[t] && slot < CAPACITE_ROBOT; k++, slot++) {
             icone_dechet(point(x + 125 + slot * 30, y + 169), (t_type_dechet) t, 0.8f);
         }
     }
-    snprintf(texte, sizeof(texte), "%d / %d", charge_totale(&sim->robot), CAPACITE_ROBOT);
-    texte_d(texte, x + w - 14, y + 168, 22, 1, couleur_si(charge_totale(&sim->robot) == CAPACITE_ROBOT, C_BAT_MOYEN, C_TEXTE));
+    snprintf(texte, sizeof(texte), "%d / %d", charge_totale(robot), CAPACITE_ROBOT);
+    texte_d(texte, x + w - 14, y + 168, 22, 1, couleur_si(charge_totale(robot) == CAPACITE_ROBOT, C_BAT_MOYEN, C_TEXTE));
     y += 184 + ecart;
 
     /* --- Technicien --- */
@@ -447,11 +454,11 @@ static void dessiner_legende(void)
     icone_drone(point(x + 10, cy), C_DRONE, 0.8f, 1);
     x += 28;
     element_legende(&x, cy, "Drone");
-    icone_robot(point(x + 10, cy + 2), C_ROBOT, 0.8f, benne);
+    icone_robot(point(x + 10, cy + 2), C_ROBOT, 0.8f, benne, 1.0f);
     x += 28;
     element_legende(&x, cy, "Robot");
     icone_drone(point(x + 10, cy), C_DRONE_RENFORT, 0.8f, 1);
-    icone_robot(point(x + 34, cy + 2), C_ROBOT_RENFORT, 0.8f, benne);
+    icone_robot(point(x + 34, cy + 2), C_ROBOT_RENFORT, 0.8f, benne, 1.0f);
     x += 52;
     element_legende(&x, cy, "Renforts (mode auto)");
     icone_technicien(point(x + 8, cy), 0.9f, 0);
@@ -476,12 +483,16 @@ static void dessiner_legende(void)
 
 void dessiner_simulation(const t_simulation *sim, int souris_x, int souris_y)
 {
-    souris_dans_panneau(souris_x, souris_y, &souris_x_panneau, &souris_y_panneau);   /* bouton survolé */
+    t_position survol, *case_survolee = NULL;   /* case sous la souris (NULL : pas sur la carte) */
 
-    if (vue_classique_active()) {
-        dessiner_vue_classique(sim, souris_x, souris_y);   /* ancienne vue (touche V) */
+    if (souris_vers_case(souris_x, souris_y, &survol)) {
+        case_survolee = &survol;
+    }
+    souris_dans_panneau(souris_x, souris_y, &souris_x_panneau, &souris_y_panneau);   /* bouton survolé */
+    if (vue_classique) {
+        dessiner_vue_classique(sim, case_survolee);   /* ancienne vue (touche V) */
     } else {
-        dessiner_vue_monde(sim, souris_x, souris_y);       /* vue « Factorio » (par défaut) */
+        dessiner_vue_monde(sim, case_survolee);       /* vue « Factorio » (par défaut) */
     }
     dessiner_legende();
     dessiner_bandeau(sim);
@@ -545,7 +556,7 @@ void dessiner_menu(void)
         Vector2 ic = {colx, y + 62};
         DrawCircleV(ic, 40, rgb(236, 242, 232));
         if (i == 0) icone_drone(ic, C_DRONE, 2.0f, 1);
-        else if (i == 1) icone_robot(ic, C_ROBOT, 1.9f, benne_pleine);
+        else if (i == 1) icone_robot(ic, C_ROBOT, 1.9f, benne_pleine, 1.0f);
         else icone_technicien(point(ic.x, ic.y + 4), 2.1f, 0);
         texte_c(titres[i], colx, y + 132, 30, 1, C_TEXTE);
         texte_c(lignes[i][0], colx, y + 168, 21, 0, C_TEXTE_DOUX);

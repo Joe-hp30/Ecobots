@@ -18,7 +18,6 @@
  *     toujours aller se recharger.
  */
 
-#include <stdio.h>
 #include <stdlib.h>
 #include "simulation.h"
 
@@ -105,28 +104,21 @@ void charger_reserve_fixe(t_simulation *sim)
 
 /* ---------- Contrôle des proportions ---------- */
 
-/* Écrit la raison d'un refus (si on la demande) et renvoie 0 */
-static int refuser(char *raison, int taille, const char *texte, int valeur)
+/* Pourcentage d'obstacles dans un quart de la carte (quart = 0 à 3 : haut-gauche, haut-droite,
+ * bas-gauche, bas-droite) */
+static int part_obstacles_quart(const t_simulation *sim, int quart)
 {
-    if (raison != NULL && taille > 0) {
-        snprintf(raison, (size_t) taille, texte, valeur);
-    }
-    return 0;
-}
-
-/* Pourcentage d'obstacles dans le rectangle [l0, l1[ x [c0, c1[ */
-static int part_obstacles(const t_simulation *sim, int l0, int l1, int c0, int c1)
-{
+    int l0 = (quart / 2) * (NB_LIGNES / 2), c0 = (quart % 2) * (NB_COLONNES / 2);
     int l, c, n = 0;
 
-    for (l = l0; l < l1; l++) {
-        for (c = c0; c < c1; c++) {
+    for (l = l0; l < l0 + NB_LIGNES / 2; l++) {
+        for (c = c0; c < c0 + NB_COLONNES / 2; c++) {
             if (est_obstacle(sim->grille[l][c])) {
                 n++;
             }
         }
     }
-    return n * 100 / ((l1 - l0) * (c1 - c0));
+    return n * 100 / ((NB_LIGNES / 2) * (NB_COLONNES / 2));
 }
 
 /* 1 si un autre bâtiment touche la case (l, c), diagonales comprises */
@@ -145,59 +137,32 @@ static int batiment_voisin(const t_simulation *sim, int l, int c)
     return 0;
 }
 
-/* 1 si deux centres du même type sont à moins de ECART_CENTRES_MEME_TYPE cases */
-static int centres_trop_proches(const t_simulation *sim)
+/* 1 si un autre centre du même type que la case (l, c) est à moins de ECART_CENTRES_MEME_TYPE cases */
+static int centre_semblable_proche(const t_simulation *sim, int l, int c)
 {
-    int l1, c1, l2, c2;
+    int l2, c2;
 
-    for (l1 = 0; l1 < NB_LIGNES; l1++) {
-        for (c1 = 0; c1 < NB_COLONNES; c1++) {
-            if (!est_centre(sim->grille[l1][c1])) {
-                continue;
-            }
-            for (l2 = 0; l2 < NB_LIGNES; l2++) {
-                for (c2 = 0; c2 < NB_COLONNES; c2++) {
-                    if ((l1 != l2 || c1 != c2) && sim->grille[l2][c2] == sim->grille[l1][c1]
-                        && abs(l1 - l2) + abs(c1 - c2) < ECART_CENTRES_MEME_TYPE) {
-                        return 1;
-                    }
-                }
+    for (l2 = 0; l2 < NB_LIGNES; l2++) {
+        for (c2 = 0; c2 < NB_COLONNES; c2++) {
+            if ((l != l2 || c != c2) && sim->grille[l2][c2] == sim->grille[l][c]
+                && abs(l - l2) + abs(c - c2) < ECART_CENTRES_MEME_TYPE) {
+                return 1;
             }
         }
     }
     return 0;
 }
 
-/* Première case (lecture ligne par ligne) où un engin peut aller, ou {-1, -1} */
-static t_position premiere_case_engin(const t_simulation *sim)
-{
-    t_position p = {-1, -1};
-    int l, c;
-
-    for (l = 0; l < NB_LIGNES && p.lig == -1; l++) {
-        for (c = 0; c < NB_COLONNES && p.lig == -1; c++) {
-            if (case_franchissable(sim, l, c)) {
-                p.lig = l;
-                p.col = c;
-            }
-        }
-    }
-    return p;
-}
-
-int reserve_bien_proportionnee(const t_simulation *sim, char *raison, int taille_raison)
+/* Vérifie qu'une réserve est jouable et bien proportionnée (voir les règles en haut du fichier).
+ * Renvoie 1 si oui, 0 dès qu'une règle n'est pas respectée. */
+int reserve_bien_proportionnee(const t_simulation *sim)
 {
     int nb[MAISON + 1] = {0};      /* nombre de cases de chaque sorte de terrain */
     int dist[NB_LIGNES][NB_COLONNES], dist_station[NB_LIGNES][NB_COLONNES];
-    int l, c, t, total = NB_LIGNES * NB_COLONNES;
-    int ml = NB_LIGNES / 2, mc = NB_COLONNES / 2;
-    t_position depart, maison = {-1, -1};
+    int l, c, t, q, total = NB_LIGNES * NB_COLONNES;
+    t_position depart = {-1, -1}, maison = {-1, -1};
 
-    if (sim == NULL) {
-        return refuser(raison, taille_raison, "pas de simulation", 0);
-    }
-
-    /* 1. Proportions des obstacles */
+    /* On compte les cases de chaque sorte, et on repère la maison et une case où un engin peut aller */
     for (l = 0; l < NB_LIGNES; l++) {
         for (c = 0; c < NB_COLONNES; c++) {
             nb[sim->grille[l][c]]++;
@@ -205,76 +170,69 @@ int reserve_bien_proportionnee(const t_simulation *sim, char *raison, int taille
                 maison.lig = l;
                 maison.col = c;
             }
+            if (depart.lig == -1 && case_franchissable(sim, l, c)) {
+                depart.lig = l;
+                depart.col = c;
+            }
         }
     }
+
+    /* 1. Proportions des obstacles : sur toute la carte, pour chaque sorte, et dans chaque quart */
     t = (nb[FORET] + nb[FALAISE] + nb[EAU]) * 100 / total;
     if (t < PART_OBSTACLES_MIN || t > PART_OBSTACLES_MAX) {
-        return refuser(raison, taille_raison, "obstacles : %d %% de la carte", t);
+        return 0;
     }
     for (t = FORET; t <= EAU; t++) {
         if (nb[t] * 100 / total < PART_SORTE_MIN || nb[t] * 100 / total > PART_SORTE_MAX) {
-            return refuser(raison, taille_raison, "une sorte d'obstacle couvre %d %% de la carte",
-                           nb[t] * 100 / total);
+            return 0;
         }
     }
-    if (part_obstacles(sim, 0, ml, 0, mc) < PART_QUART_MIN || part_obstacles(sim, 0, ml, 0, mc) > PART_QUART_MAX
-        || part_obstacles(sim, 0, ml, mc, NB_COLONNES) < PART_QUART_MIN
-        || part_obstacles(sim, 0, ml, mc, NB_COLONNES) > PART_QUART_MAX
-        || part_obstacles(sim, ml, NB_LIGNES, 0, mc) < PART_QUART_MIN
-        || part_obstacles(sim, ml, NB_LIGNES, 0, mc) > PART_QUART_MAX
-        || part_obstacles(sim, ml, NB_LIGNES, mc, NB_COLONNES) < PART_QUART_MIN
-        || part_obstacles(sim, ml, NB_LIGNES, mc, NB_COLONNES) > PART_QUART_MAX) {
-        return refuser(raison, taille_raison, "obstacles mal repartis entre les 4 quarts de la carte", 0);
+    for (q = 0; q < 4; q++) {
+        if (part_obstacles_quart(sim, q) < PART_QUART_MIN || part_obstacles_quart(sim, q) > PART_QUART_MAX) {
+            return 0;
+        }
     }
 
-    /* 2. Bâtiments : nombre et écartement */
-    if (nb[MAISON] != 1) {
-        return refuser(raison, taille_raison, "%d maison(s) au lieu d'une", nb[MAISON]);
-    }
-    if (nb[STATION] != NB_STATIONS) {
-        return refuser(raison, taille_raison, "%d station(s)", nb[STATION]);
-    }
-    if (nb[CENTRE_PLASTIQUE] != NB_CENTRES_PAR_TYPE || nb[CENTRE_VERRE] != NB_CENTRES_PAR_TYPE
-        || nb[CENTRE_METAL] != NB_CENTRES_PAR_TYPE) {
-        return refuser(raison, taille_raison, "il faut %d centres de chaque type", NB_CENTRES_PAR_TYPE);
+    /* 2. Bâtiments : bon nombre, ne se touchent pas, centres du même type écartés */
+    if (nb[MAISON] != 1 || nb[STATION] != NB_STATIONS || nb[CENTRE_PLASTIQUE] != NB_CENTRES_PAR_TYPE
+        || nb[CENTRE_VERRE] != NB_CENTRES_PAR_TYPE || nb[CENTRE_METAL] != NB_CENTRES_PAR_TYPE) {
+        return 0;
     }
     for (l = 0; l < NB_LIGNES; l++) {
         for (c = 0; c < NB_COLONNES; c++) {
             if (est_batiment(sim->grille[l][c]) && batiment_voisin(sim, l, c)) {
-                return refuser(raison, taille_raison, "deux batiments se touchent (ligne %d)", l);
+                return 0;
+            }
+            if (est_centre(sim->grille[l][c]) && centre_semblable_proche(sim, l, c)) {
+                return 0;
             }
         }
     }
-    if (centres_trop_proches(sim)) {
-        return refuser(raison, taille_raison, "deux centres du meme type a moins de %d cases",
-                       ECART_CENTRES_MEME_TYPE);
-    }
 
-    /* 3. Accessibilité : un seul "morceau" de réserve pour les engins */
-    depart = premiere_case_engin(sim);
+    /* 3. Accessibilité : depuis "depart", un engin doit pouvoir aller partout (pas de zone enfermée),
+     *    et le technicien doit pouvoir sortir de sa maison */
     if (depart.lig == -1) {
-        return refuser(raison, taille_raison, "aucune case accessible", 0);
+        return 0;
     }
     calculer_distances(sim, depart, 0, dist);
     for (l = 0; l < NB_LIGNES; l++) {
         for (c = 0; c < NB_COLONNES; c++) {
             if (case_franchissable(sim, l, c) && dist[l][c] < 0) {
-                return refuser(raison, taille_raison, "zone enfermee par les obstacles (ligne %d)", l);
+                return 0;
             }
         }
     }
     calculer_distances(sim, maison, 1, dist);
     if (dist[depart.lig][depart.col] < 0) {
-        return refuser(raison, taille_raison, "la maison du technicien est enfermee", 0);
+        return 0;
     }
 
-    /* 4. Stations assez proches de partout */
+    /* 4. Stations assez proches de partout : un engin peut toujours aller se recharger */
     distances_aux_stations(sim, dist_station);
     for (l = 0; l < NB_LIGNES; l++) {
         for (c = 0; c < NB_COLONNES; c++) {
             if (case_franchissable(sim, l, c) && dist_station[l][c] > DIST_MAX_STATION) {
-                return refuser(raison, taille_raison, "une zone est a %d pas de la station la plus proche",
-                               dist_station[l][c]);
+                return 0;
             }
         }
     }
@@ -541,12 +499,9 @@ int generer_reserve_aleatoire(t_simulation *sim)
 {
     int essai;
 
-    if (sim == NULL) {
-        return 0;
-    }
     for (essai = 0; essai < MAX_ESSAIS_RESERVE; essai++) {
         tirer_reserve(sim);
-        if (reserve_bien_proportionnee(sim, NULL, 0)) {
+        if (reserve_bien_proportionnee(sim)) {
             sim->reserve_aleatoire = 1;
             return 1;
         }
