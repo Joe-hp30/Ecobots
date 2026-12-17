@@ -526,9 +526,7 @@ static void test_pollution(void)
     init_test(&sim);
     VERIFIER(sim.pollution == 0 && pollution_pourcent(&sim) == 0, "N1  au debut, la reserve n'est pas polluee");
     ajouter_dechet(&sim, 4, 10, PLASTIQUE);
-    for (t = 0; t < DELAI_POLLUTION - 1; t++) {
-        avancer_temps(&sim);
-    }
+    attendre_ticks(&sim, DELAI_POLLUTION - 1);
     VERIFIER(nb_dechets_qui_polluent(&sim) == 0, "N2  un dechet recent ne pollue pas encore");
     for (t = 0; t < 2 * DELAI_POLLUTION; t++) {
         avancer_temps(&sim);
@@ -542,9 +540,7 @@ static void test_pollution(void)
     for (i = 0; i < sim.nb_dechets; i++) {
         sim.dechets[i].actif = 0;   /* tout est ramasse */
     }
-    for (t = 0; t < 10 * TICKS_DESCENTE; t++) {
-        avancer_temps(&sim);
-    }
+    attendre_ticks(&sim, 10 * TICKS_DESCENTE);
     VERIFIER(sim.pollution < 500, "N5  quand on ramasse, la pollution redescend");
 
     sim.pollution = POLLUTION_MAX - 1;
@@ -554,9 +550,7 @@ static void test_pollution(void)
     for (i = 0; i < sim.nb_dechets; i++) {
         sim.dechets[i].age = DELAI_POLLUTION;
     }
-    for (t = 0; t < 100; t++) {
-        avancer_temps(&sim);
-    }
+    attendre_ticks(&sim, 100);
     VERIFIER(sim.pollution <= POLLUTION_MAX && pollution_pourcent(&sim) <= 100, "N6  jamais plus de 100 %");
 }
 

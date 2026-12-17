@@ -7,6 +7,9 @@
  *
  * Les animations (hélices, vagues, clignotements, déplacements fluides) ne dépendent que de
  * l'horloge (GetTime) : elles ne changent rien à la simulation.
+ *
+ * Fonction raylib utilisée ici (en plus de celles de raylib_outils.c) :
+ *   TextFormat : comme snprintf, mais renvoie directement le texte (pratique pour l'écrire tout de suite).
  */
 
 #include <stdio.h>
@@ -72,7 +75,6 @@ static void pastille(float x_droite, float cy, const char *s, float taille, Colo
 
 static void dessiner_bandeau(const t_simulation *sim)
 {
-    char texte[48];
     int secondes = sim->stats.nb_ticks / TICKS_PAR_SECONDE;
     float x, cy = bandeau / 2.0f, k = bandeau / HAUT_BANDEAU;
 
@@ -85,10 +87,9 @@ static void dessiner_bandeau(const t_simulation *sim)
     texte_g("Protection d'une réserve naturelle", 28 + 28 * k + largeur_texte("EcoBots", 28 * k, 1), cy + 2,
             18 * k, 0, C_TEXTE_CLAIR);
 
-    snprintf(texte, sizeof(texte), "%02d:%02d", secondes / 60, secondes % 60);
-    pastille(LARGEUR_FENETRE - 14, cy, texte, 22, C_VERT_MOYEN, WHITE, &x);
-    snprintf(texte, sizeof(texte), "Pilote : %s", texte_si(sim->engin_actif == DRONE, "drone", "robot"));
-    pastille(x - 8, cy, texte, 18, couleur_si(sim->engin_actif == DRONE, C_DRONE, C_ROBOT), WHITE, &x);
+    pastille(LARGEUR_FENETRE - 14, cy, TextFormat("%02d:%02d", secondes / 60, secondes % 60), 22, C_VERT_MOYEN, WHITE, &x);
+    pastille(x - 8, cy, texte_si(sim->engin_actif == DRONE, "Pilote : drone", "Pilote : robot"), 18,
+             couleur_si(sim->engin_actif == DRONE, C_DRONE, C_ROBOT), WHITE, &x);
     if (sim->mode_auto) {
         pastille(x - 8, cy, "Mode auto", 18, C_BAT_OK, WHITE, &x);
     }
@@ -96,8 +97,7 @@ static void dessiner_bandeau(const t_simulation *sim)
         pastille(x - 8, cy, "Renforts en mission", 18, C_ROBOT_RENFORT, WHITE, &x);
     }
     if (pollution_pourcent(sim) >= 50) {
-        snprintf(texte, sizeof(texte), "Pollution %d %%", pollution_pourcent(sim));
-        pastille(x - 8, cy, texte, 18, C_BAT_FAIBLE, WHITE, &x);
+        pastille(x - 8, cy, TextFormat("Pollution %d %%", pollution_pourcent(sim)), 18, C_BAT_FAIBLE, WHITE, &x);
     }
     if (!son_actif()) {
         pastille(x - 8, cy, "Son coupé", 18, C_VERT_MOYEN, C_TEXTE_CLAIR, &x);
@@ -117,11 +117,30 @@ static Color couleur_batterie(int batterie)
     return C_BAT_OK;
 }
 
+/* Jauge arrondie : fond gris, puis une partie remplie (valeur sur 100).
+ * Même presque vide, la partie remplie reste un petit rond visible. */
+static void jauge(float x, float y, float w, int valeur, Color couleur)
+{
+    float plein = w * valeur / 100.0f;
+
+    if (plein < 11) {
+        plein = 11;
+    }
+    if (valeur > 0) {
+        rect_arrondi(x, y, plein, 11, 5.5f, couleur);
+    }
+}
+
+/* Écrit un nombre centré en (cx, cy) */
+static void nombre_c(int n, float cx, float cy, float taille, Color c)
+{
+    texte_c(TextFormat("%d", n), cx, cy, taille, 1, c);
+}
+
 /* Une ligne "engin" du panneau (56 px de haut) : icône, nom, état, jauge de batterie */
 static void ligne_engin(float x, float y, float w, const t_engin *engin, int pilote)
 {
     int est_drone = est_un_drone(engin);
-    char texte[48];
     Color accent = couleur_si(est_drone, C_DRONE, C_ROBOT);
     float bx = x + 54, bw = w - 54 - 72;
     int b = engin->batterie, hors_service = (engin->etat == EN_PANNE || engin->etat == TRANSPORTE);
@@ -140,9 +159,8 @@ static void ligne_engin(float x, float y, float w, const t_engin *engin, int pil
     /* état, à droite du nom */
     switch (engin->etat) {
         case EN_RECHARGE:
-            snprintf(texte, sizeof(texte), "Recharge · %d,%d s", engin->temps_recharge / TICKS_PAR_SECONDE,
-                     engin->temps_recharge % TICKS_PAR_SECONDE);
-            texte_g(texte, bx + 80, y + 17, 19, 1, C_BAT_OK);
+            texte_g(TextFormat("Recharge · %d,%d s", engin->temps_recharge / TICKS_PAR_SECONDE,
+                               engin->temps_recharge % TICKS_PAR_SECONDE), bx + 80, y + 17, 19, 1, C_BAT_OK);
             break;
         case EN_PANNE:   texte_g("En panne", bx + 80, y + 17, 19, 1, C_BAT_FAIBLE); break;
         case TRANSPORTE: texte_g("Ramené", bx + 80, y + 17, 19, 1, C_BAT_FAIBLE); break;
@@ -153,17 +171,11 @@ static void ligne_engin(float x, float y, float w, const t_engin *engin, int pil
             break;
     }
 
-    /* jauge */
+    /* jauge de batterie */
     rect_arrondi(bx, y + 34, bw, 11, 5.5f, rgb(226, 232, 224));
-    if (b > 0) {
-        float plein = bw * b / BATTERIE_MAX;
-        if (plein < 11) {
-            plein = 11;   /* même presque vide, la jauge reste un petit rond visible */
-        }
-        rect_arrondi(bx, y + 34, plein, 11, 5.5f, couleur_batterie(b));
-    }
-    snprintf(texte, sizeof(texte), "%d %%", b);
-    texte_d(texte, x + w - 14, y + 39, 23, 1, couleur_si(b <= SEUIL_BATTERIE_FAIBLE, C_BAT_FAIBLE, C_TEXTE));
+    jauge(bx, y + 34, bw, b, couleur_batterie(b));
+    texte_d(TextFormat("%d %%", b), x + w - 14, y + 39, 23, 1,
+            couleur_si(b <= SEUIL_BATTERIE_FAIBLE, C_BAT_FAIBLE, C_TEXTE));
 }
 
 /* Touche de clavier dessinée, suivie de sa description */
@@ -246,7 +258,6 @@ static void texte_une_ligne(const char *s, float x, float cy, float largeur, flo
 /* Carte "Renforts" : au garage, ou en mission avec leurs batteries */
 static void carte_renforts(const t_simulation *sim, float x, float y, float w)
 {
-    char texte[96];
     const t_engin *d2 = &sim->engins[DRONE_RENFORT], *r2 = &sim->engins[ROBOT_RENFORT];
 
     carte(x, y, w, 62);
@@ -254,14 +265,13 @@ static void carte_renforts(const t_simulation *sim, float x, float y, float w)
     icone_robot(point(x + 38, y + 42), C_ROBOT_RENFORT, 0.6f, r2->charge, 1.0f);
     texte_g("Renforts", x + 54, y + 20, 23, 1, C_TEXTE);
     if (nb_renforts_en_service(sim) == 0) {
-        snprintf(texte, sizeof(texte), "%s", texte_si(sim->mode_auto, "Au garage : sortent si pollution > 50 %",
-                                                         "Au garage (seulement en mode auto)"));
-        texte_g(texte, x + 54, y + 44, 17, 0, C_TEXTE_DOUX);
+        texte_g(texte_si(sim->mode_auto, "Au garage : sortent si pollution > 50 %", "Au garage (seulement en mode auto)"),
+                x + 54, y + 44, 17, 0, C_TEXTE_DOUX);
         return;
     }
-    snprintf(texte, sizeof(texte), "Drone %d %%   ·   Robot %d %% (%d/%d)%s", d2->batterie, r2->batterie,
-             charge_totale(r2), CAPACITE_ROBOT, texte_si(sim->renforts_appeles, "", "   · rentrent"));
-    texte_g(texte, x + 54, y + 44, 17, 1, C_ROBOT_RENFORT);
+    texte_g(TextFormat("Drone %d %%   ·   Robot %d %% (%d/%d)%s", d2->batterie, r2->batterie, charge_totale(r2),
+                       CAPACITE_ROBOT, texte_si(sim->renforts_appeles, "", "   · rentrent")),
+            x + 54, y + 44, 17, 1, C_ROBOT_RENFORT);
 }
 
 static void dessiner_panneau(const t_simulation *sim)
@@ -275,8 +285,8 @@ static void dessiner_panneau(const t_simulation *sim)
     float x0 = LARGEUR_GRILLE, x = x0 + 12, w = LARGEUR_PANNEAU - 24, y = bandeau + 10, h;
     /* Si le panneau est plus haut que nécessaire, on espace un peu les cartes (et le message prend le reste) */
     float ecart = (hauteur - 20 - (184 + 62 + 62 + 146 + 76 + 152 + HAUTEUR_MESSAGE)) / 6.0f;
-    float colonnes[3];
-    char texte[96];
+    float colonnes[3] = {x + 178, x + 240, x + 300};   /* colonnes du tableau des déchets */
+    const char *texte;
     Color couleur_point;
     int t, k, slot;
     Camera2D cp = camera;
@@ -307,8 +317,8 @@ static void dessiner_panneau(const t_simulation *sim)
             icone_dechet(point(x + 125 + slot * 30, y + 169), (t_type_dechet) t, 0.8f);
         }
     }
-    snprintf(texte, sizeof(texte), "%d / %d", charge_totale(robot), CAPACITE_ROBOT);
-    texte_d(texte, x + w - 14, y + 168, 22, 1, couleur_si(charge_totale(robot) == CAPACITE_ROBOT, C_BAT_MOYEN, C_TEXTE));
+    texte_d(TextFormat("%d / %d", charge_totale(robot), CAPACITE_ROBOT), x + w - 14, y + 168, 22, 1,
+            couleur_si(charge_totale(robot) == CAPACITE_ROBOT, C_BAT_MOYEN, C_TEXTE));
     y += 184 + ecart;
 
     /* --- Technicien --- */
@@ -316,10 +326,10 @@ static void dessiner_panneau(const t_simulation *sim)
     icone_technicien(point(x + 29, y + 33), 1.1f, tech->etat != A_LA_MAISON);
     texte_g("Technicien", x + 54, y + 20, 23, 1, C_TEXTE);
     switch (tech->etat) {
-        case A_LA_MAISON: snprintf(texte, sizeof(texte), "À la maison, prêt à intervenir"); couleur_point = C_BAT_OK; break;
-        case VA_CHERCHER: snprintf(texte, sizeof(texte), "Va chercher le %s", cible); couleur_point = C_BAT_MOYEN; break;
-        case RAMENE:      snprintf(texte, sizeof(texte), "Porte le %s à la station", cible); couleur_point = C_BAT_MOYEN; break;
-        default:          snprintf(texte, sizeof(texte), "Rentre chez lui"); couleur_point = C_BAT_OK; break;
+        case A_LA_MAISON: texte = "À la maison, prêt à intervenir"; couleur_point = C_BAT_OK; break;
+        case VA_CHERCHER: texte = TextFormat("Va chercher le %s", cible); couleur_point = C_BAT_MOYEN; break;
+        case RAMENE:      texte = TextFormat("Porte le %s à la station", cible); couleur_point = C_BAT_MOYEN; break;
+        default:          texte = "Rentre chez lui"; couleur_point = C_BAT_OK; break;
     }
     DrawCircleV(point(x + 60, y + 44), 4.5f, couleur_point);
     texte_g(texte, x + 71, y + 44, 19, 0, C_TEXTE_DOUX);
@@ -332,9 +342,6 @@ static void dessiner_panneau(const t_simulation *sim)
     /* --- Déchets --- */
     carte(x, y, w, 146);
     texte_g("Déchets", x + 14, y + 20, 26, 1, C_TEXTE);
-    colonnes[0] = x + 178;
-    colonnes[1] = x + 240;
-    colonnes[2] = x + 300;
     texte_c("Détectés", colonnes[0], y + 42, 16, 0, C_TEXTE_DOUX);
     texte_c("Triés", colonnes[1], y + 42, 16, 0, C_TEXTE_DOUX);
     texte_c("Au sol", colonnes[2], y + 42, 16, 0, C_TEXTE_DOUX);
@@ -342,21 +349,17 @@ static void dessiner_panneau(const t_simulation *sim)
         float ly = y + 64 + t * 22;
         icone_dechet(point(x + 24, ly), (t_type_dechet) t, 0.8f);
         texte_g(NOM_TYPE[t], x + 40, ly, 21, 0, C_TEXTE);
-        snprintf(texte, sizeof(texte), "%d", sim->stats.nb_detectes[t]);
-        texte_c(texte, colonnes[0], ly, 21, 1, C_TEXTE);
-        snprintf(texte, sizeof(texte), "%d", sim->stats.nb_collectes[t]);
-        texte_c(texte, colonnes[1], ly, 21, 1, C_BAT_OK);
-        snprintf(texte, sizeof(texte), "%d", nb_dechets_en_attente_type(sim, (t_type_dechet) t));
-        texte_c(texte, colonnes[2], ly, 21, 1, C_TEXTE);
+        nombre_c(sim->stats.nb_detectes[t], colonnes[0], ly, 21, C_TEXTE);
+        nombre_c(sim->stats.nb_collectes[t], colonnes[1], ly, 21, C_BAT_OK);
+        nombre_c(nb_dechets_en_attente_type(sim, (t_type_dechet) t), colonnes[2], ly, 21, C_TEXTE);
     }
-    snprintf(texte, sizeof(texte), "Pannes : %d     Recharges : %d", sim->stats.nb_pannes, sim->stats.nb_recharges);
-    texte_g(texte, x + 14, y + 131, 18, 0, C_TEXTE_DOUX);
+    texte_g(TextFormat("Pannes : %d     Recharges : %d", sim->stats.nb_pannes, sim->stats.nb_recharges),
+            x + 14, y + 131, 18, 0, C_TEXTE_DOUX);
     y += 146 + ecart;
 
     /* --- Pollution : la part définitive (déchets oubliés) est en rouge foncé, au début de la jauge --- */
     {
         int p = pollution_pourcent(sim), pd = pollution_definitive_pourcent(sim), n = nb_dechets_qui_polluent(sim);
-        float jauge = w - 28;
         Color cp = C_BAT_FAIBLE;   /* rouge si 60 % ou plus */
         if (p < 30) {
             cp = C_BAT_OK;          /* vert */
@@ -365,32 +368,18 @@ static void dessiner_panneau(const t_simulation *sim)
         }
         carte(x, y, w, 76);
         texte_g("Pollution", x + 14, y + 20, 26, 1, C_TEXTE);
-        snprintf(texte, sizeof(texte), "%d %%", p);
-        texte_d(texte, x + w - 14, y + 21, 24, 1, cp);
+        texte_d(TextFormat("%d %%", p), x + w - 14, y + 21, 24, 1, cp);
         if (pd > 0) {
-            snprintf(texte, sizeof(texte), "dont %d %% définitifs", pd);
-            texte_d(texte, x + w - 70, y + 22, 16, 1, C_POLLUTION_DEFINITIVE);
+            texte_d(TextFormat("dont %d %% définitifs", pd), x + w - 70, y + 22, 16, 1, C_POLLUTION_DEFINITIVE);
         }
-        rect_arrondi(x + 14, y + 38, jauge, 11, 5.5f, rgb(226, 232, 224));
-        if (p > 0) {
-            float plein = jauge * p / 100.0f;
-            if (plein < 11) {
-                plein = 11;
-            }
-            rect_arrondi(x + 14, y + 38, plein, 11, 5.5f, cp);
-        }
-        if (pd > 0) {
-            float plein = jauge * pd / 100.0f;
-            if (plein < 11) {
-                plein = 11;
-            }
-            rect_arrondi(x + 14, y + 38, plein, 11, 5.5f, C_POLLUTION_DEFINITIVE);
-        }
+        rect_arrondi(x + 14, y + 38, w - 28, 11, 5.5f, rgb(226, 232, 224));
+        jauge(x + 14, y + 38, w - 28, p, cp);
+        jauge(x + 14, y + 38, w - 28, pd, C_POLLUTION_DEFINITIVE);
         if (n == 0) {
-            snprintf(texte, sizeof(texte), "%s", texte_si(p == 0, "Réserve propre",
-                     texte_si(p <= pd, "Dégâts définitifs : la nature ne s'en remettra pas", "La nature se remet peu à peu")));
+            texte = texte_si(p == 0, "Réserve propre", texte_si(p <= pd, "Dégâts définitifs : la nature ne s'en remettra pas",
+                                                                 "La nature se remet peu à peu"));
         } else {
-            snprintf(texte, sizeof(texte), "%d déchet%s au sol depuis trop longtemps", n, texte_si(n > 1, "s", ""));
+            texte = TextFormat("%d déchet%s au sol depuis trop longtemps", n, texte_si(n > 1, "s", ""));
         }
         texte_g(texte, x + 14, y + 62, 17, 0, couleur_si(n > 0, cp, C_TEXTE_DOUX));
     }
@@ -579,7 +568,6 @@ static void tuile(float x, float y, float w, const char *valeur, const char *leg
 
 void dessiner_bilan(const t_simulation *sim)
 {
-    char texte[160];
     float cx = LARGEUR_FENETRE / 2.0f, w = 1000, x = cx - w / 2, y = 140, tw = (w - 48 - 3 * 16) / 4;
     int t, secondes = sim->stats.nb_ticks / TICKS_PAR_SECONDE, tries = 0, detectes = 0;
 
@@ -593,14 +581,11 @@ void dessiner_bilan(const t_simulation *sim)
     texte_c("Bilan de la simulation", cx, 76, 64, 1, WHITE);
 
     carte(x, y, w, 420);
-    snprintf(texte, sizeof(texte), "%02d:%02d", secondes / 60, secondes % 60);
-    tuile(x + 24, y + 24, tw, texte, "durée", C_TEXTE);
-    snprintf(texte, sizeof(texte), "%d", sim->stats.nb_apparus);
-    tuile(x + 24 + (tw + 16), y + 24, tw, texte, "déchets apparus", C_TEXTE);
-    snprintf(texte, sizeof(texte), "%d", tries);
-    tuile(x + 24 + 2 * (tw + 16), y + 24, tw, texte, "déchets triés", C_BAT_OK);
-    snprintf(texte, sizeof(texte), "%d", sim->stats.nb_pannes);
-    tuile(x + 24 + 3 * (tw + 16), y + 24, tw, texte, "pannes", couleur_si(sim->stats.nb_pannes > 0, C_BAT_FAIBLE, C_TEXTE));
+    tuile(x + 24, y + 24, tw, TextFormat("%02d:%02d", secondes / 60, secondes % 60), "durée", C_TEXTE);
+    tuile(x + 24 + (tw + 16), y + 24, tw, TextFormat("%d", sim->stats.nb_apparus), "déchets apparus", C_TEXTE);
+    tuile(x + 24 + 2 * (tw + 16), y + 24, tw, TextFormat("%d", tries), "déchets triés", C_BAT_OK);
+    tuile(x + 24 + 3 * (tw + 16), y + 24, tw, TextFormat("%d", sim->stats.nb_pannes), "pannes",
+          couleur_si(sim->stats.nb_pannes > 0, C_BAT_FAIBLE, C_TEXTE));
 
     texte_c("Détectés", x + 560, y + 172, 20, 0, C_TEXTE_DOUX);
     texte_c("Triés", x + 700, y + 172, 20, 0, C_TEXTE_DOUX);
@@ -610,22 +595,18 @@ void dessiner_bilan(const t_simulation *sim)
         rect_arrondi(x + 24, ly - 20, w - 48, 40, 10, couleur_si(t % 2 == 1, C_CARTE, rgb(246, 249, 244)));
         icone_dechet(point(x + 64, ly), (t_type_dechet) t, 1.2f);
         texte_g(NOM_TYPE[t], x + 92, ly, 26, 1, C_TEXTE);
-        snprintf(texte, sizeof(texte), "%d", sim->stats.nb_detectes[t]);
-        texte_c(texte, x + 560, ly, 26, 1, C_TEXTE);
-        snprintf(texte, sizeof(texte), "%d", sim->stats.nb_collectes[t]);
-        texte_c(texte, x + 700, ly, 26, 1, C_BAT_OK);
-        snprintf(texte, sizeof(texte), "%d", nb_dechets_en_attente_type(sim, (t_type_dechet) t));
-        texte_c(texte, x + 860, ly, 26, 1, C_TEXTE);
+        nombre_c(sim->stats.nb_detectes[t], x + 560, ly, 26, C_TEXTE);
+        nombre_c(sim->stats.nb_collectes[t], x + 700, ly, 26, C_BAT_OK);
+        nombre_c(nb_dechets_en_attente_type(sim, (t_type_dechet) t), x + 860, ly, 26, C_TEXTE);
     }
-    snprintf(texte, sizeof(texte), "Recharges : %d     Renforts appelés : %d     Détectés : %d     Pollution : %d %% (max %d %%)",
-             sim->stats.nb_recharges, sim->stats.nb_appels_renforts, detectes, pollution_pourcent(sim),
-             sim->pollution_max * 100 / POLLUTION_MAX);
-    texte_c(texte, cx, y + 370, 21, 0, C_TEXTE_DOUX);
+    texte_c(TextFormat("Recharges : %d     Renforts appelés : %d     Détectés : %d     Pollution : %d %% (max %d %%)",
+                       sim->stats.nb_recharges, sim->stats.nb_appels_renforts, detectes, pollution_pourcent(sim),
+                       sim->pollution_max * 100 / POLLUTION_MAX), cx, y + 370, 21, 0, C_TEXTE_DOUX);
     if (sim->stats.nb_pollutions_definitives > 0) {
-        snprintf(texte, sizeof(texte), "%d déchet%s oublié%s plus de 2 minutes : %d %% de pollution définitive",
-                 sim->stats.nb_pollutions_definitives, texte_si(sim->stats.nb_pollutions_definitives > 1, "s", ""),
-                 texte_si(sim->stats.nb_pollutions_definitives > 1, "s", ""), pollution_definitive_pourcent(sim));
-        texte_c(texte, cx, y + 398, 21, 1, C_POLLUTION_DEFINITIVE);
+        int n = sim->stats.nb_pollutions_definitives;
+        texte_c(TextFormat("%d déchet%s oublié%s plus de 2 minutes : %d %% de pollution définitive", n,
+                           texte_si(n > 1, "s", ""), texte_si(n > 1, "s", ""), pollution_definitive_pourcent(sim)),
+                cx, y + 398, 21, 1, C_POLLUTION_DEFINITIVE);
     } else {
         texte_c("Aucun déchet oublié : la réserve n'a subi aucun dégât définitif", cx, y + 398, 21, 1, C_BAT_OK);
     }

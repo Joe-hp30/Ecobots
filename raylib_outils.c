@@ -27,39 +27,28 @@
 /* Un point (x, y) */
 Vector2 point(float x, float y)
 {
-    Vector2 p;
-    p.x = x;
-    p.y = y;
+    Vector2 p = {x, y};
     return p;
 }
 
 /* Un rectangle : coin en haut à gauche (x, y), largeur w, hauteur h */
 Rectangle rect(float x, float y, float w, float h)
 {
-    Rectangle r;
-    r.x = x;
-    r.y = y;
-    r.width = w;
-    r.height = h;
+    Rectangle r = {x, y, w, h};
     return r;
 }
 
 /* Une couleur opaque (rouge, vert, bleu de 0 à 255) */
 Color rgb(int r, int g, int b)
 {
-    Color c;
-    c.r = (unsigned char) r;
-    c.g = (unsigned char) g;
-    c.b = (unsigned char) b;
-    c.a = 255;
+    Color c = {(unsigned char) r, (unsigned char) g, (unsigned char) b, 255};
     return c;
 }
 
 /* Une couleur avec transparence a (0 = invisible, 255 = opaque) */
 Color rgba(int r, int g, int b, int a)
 {
-    Color c = rgb(r, g, b);
-    c.a = (unsigned char) a;
+    Color c = {(unsigned char) r, (unsigned char) g, (unsigned char) b, (unsigned char) a};
     return c;
 }
 

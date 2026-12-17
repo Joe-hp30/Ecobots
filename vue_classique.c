@@ -34,19 +34,16 @@ static Vector2 position_fluide(int qui, t_position case_reelle)
 /* 1re couche : le sol de chaque case */
 static void dessiner_sol(t_case terrain, int lig, int col)
 {
-    float x = ecran_x(col), y = ecran_y(lig);
     unsigned int h = hasard_case(lig, col, 1);
+    Color c = couleur_si(h % 4 == 0, C_HERBE_CLAIRE, C_HERBE);   /* herbe, un peu plus claire par endroits */
 
     switch (terrain) {
-        case FORET:   DrawRectangleRec(rect(x, y, TAILLE_CASE, TAILLE_CASE), C_SOL_FORET); break;
-        case FALAISE: DrawRectangleRec(rect(x, y, TAILLE_CASE, TAILLE_CASE), C_SOL_FALAISE); break;
-        case EAU:
-            DrawRectangleRec(rect(x, y, TAILLE_CASE, TAILLE_CASE), couleur_si(h % 3 == 0, C_EAU_SOMBRE, C_EAU));
-            break;
-        default:
-            DrawRectangleRec(rect(x, y, TAILLE_CASE, TAILLE_CASE), couleur_si(h % 4 == 0, C_HERBE_CLAIRE, C_HERBE));
-            break;
+        case FORET:   c = C_SOL_FORET; break;
+        case FALAISE: c = C_SOL_FALAISE; break;
+        case EAU:     c = couleur_si(h % 3 == 0, C_EAU_SOMBRE, C_EAU); break;
+        default:      break;
     }
+    DrawRectangleRec(rect(ecran_x(col), ecran_y(lig), TAILLE_CASE, TAILLE_CASE), c);
 }
 
 static void dessiner_herbe(float x, float y, int lig, int col)
@@ -129,7 +126,6 @@ static void dessiner_maison(float x, float y)
     DrawRectangleRec(rect(x + 8, y + 18, 4, 4), C_VITRE);                 /* fenêtres */
     DrawRectangleRec(rect(x + 21, y + 18, 4, 4), C_VITRE);
 }
-
 
 static void dessiner_centre(float x, float y, t_type_dechet type)
 {
