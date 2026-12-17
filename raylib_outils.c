@@ -46,6 +46,28 @@ Color rgb(int r, int g, int b)
 }
 
 /* Une couleur avec transparence a (0 = invisible, 255 = opaque) */
+/* Couleur de chaque engin : drone 1 bleu, robot 1 orange, drone 2 bleu clair, robot 2 framboise */
+Color couleur_engin(t_type_engin type)
+{
+    if (type == DRONE) {
+        return C_DRONE;
+    }
+    if (type == ROBOT) {
+        return C_ROBOT;
+    }
+    if (type == DRONE_2) {
+        return C_DRONE_2;
+    }
+    return C_ROBOT_2;
+}
+
+/* Nom de chaque engin, avec une majuscule, pour l'affichage */
+const char *nom_affiche(t_type_engin type)
+{
+    static const char *NOMS[NB_ENGINS] = {"Drone 1", "Robot 1", "Drone 2", "Robot 2"};
+    return NOMS[type];
+}
+
 Color rgba(int r, int g, int b, int a)
 {
     Color c = {(unsigned char) r, (unsigned char) g, (unsigned char) b, (unsigned char) a};

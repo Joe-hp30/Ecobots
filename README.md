@@ -4,10 +4,10 @@ Projet Informatique 1 — ING1 ECE Paris, semestre 1 2026-2027.
 
 **Équipe :** Joe Humler-Payet, Alexandre Augiers de Crémiers, Ossoan Faret, Corentin Destres.
 
-Simulation en C, en temps réel, de la surveillance d'une réserve naturelle : un **drone** détecte les
-déchets abandonnés, un **robot** les ramasse et les trie dans des centres (plastique, verre, métal).
-Les deux engins fonctionnent sur batterie ; en cas de panne, le **technicien** sort de sa maison pour
-venir les chercher. Deux versions, avec le même moteur : **console** et **graphique (raylib)**.
+Simulation en C, en temps réel, de la surveillance d'une réserve naturelle : **2 drones** détectent les
+déchets abandonnés, **2 robots collecteurs** les ramassent et les trient dans des centres (plastique,
+verre, métal). Les quatre engins fonctionnent sur batterie ; en cas de panne, le **technicien** sort de
+sa maison pour venir les chercher. Deux versions, avec le même moteur : **console** et **graphique (raylib)**.
 
 ## ⬇️ Télécharger le jeu (toujours la dernière version)
 
@@ -89,7 +89,7 @@ make tests            # tests automatiques du moteur
 | --- | --- | --- |
 | Envoyer l'engin piloté sur une case (plus court chemin) | clic gauche | clic gauche |
 | Avancer d'une case | flèches ou Z Q S D | flèches ou Z Q S D |
-| Passer du drone au robot | Tab | Tab |
+| Engin suivant (drone 1, robot 1, drone 2, robot 2) | Tab | Tab |
 | Terminer et voir le bilan | Échap | Échap |
 | Plein écran / fenêtre | — | F11 |
 | Zoomer / dézoomer la carte | — | Molette |

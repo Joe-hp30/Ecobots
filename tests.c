@@ -172,74 +172,75 @@ static void test_fleches_batterie_faible(void)
     VERIFIER(drone->a_destination, "F5  5 s plus tard, le pilote auto reprend l'engin");
 }
 
-static void test_renforts(void)
+static void test_deux_equipes(void)
 {
     t_simulation sim;
-    t_engin *renfort_d = &sim.engins[DRONE_RENFORT], *renfort_r = &sim.engins[ROBOT_RENFORT];
-    int t, detecte_par_renfort = 0, ramasse_par_renfort = 0, range = 0, graine, pannes = 0, appels = 0;
+    t_engin *d2 = &sim.engins[DRONE_2], *r2 = &sim.engins[ROBOT_2];
+    t_position avant;
+    int t, i, graine, pannes = 0, meme_dechet = 0, robot2_a_charge = 0, detecte, ramasse;
 
-    printf("Renforts en mode auto (pollution au-dessus de 50 %%)\n");
+    printf("Deux drones et deux robots (cahier des charges)\n");
     init_test(&sim);
-    VERIFIER(!renfort_d->en_service && !renfort_r->en_service, "S1  au depart, les renforts sont au garage");
-    sim.pollution = 600;
-    attendre_ticks(&sim, 5);
-    VERIFIER(nb_renforts_en_service(&sim) == 0, "S2  sans le mode auto, pas de renforts");
+    VERIFIER(NB_ENGINS == 4 && est_un_drone(&sim.engins[DRONE]) && est_un_drone(d2)
+             && !est_un_drone(&sim.engins[ROBOT]) && !est_un_drone(r2), "E1  2 drones et 2 robots");
+    for (i = 0; i < NB_ENGINS; i++) {
+        VERIFIER(sim.engins[i].etat == OPERATIONNEL && sim.engins[i].batterie == BATTERIE_MAX
+                 && case_franchissable(&sim, sim.engins[i].pos.lig, sim.engins[i].pos.col),
+                 "E2  au depart, les 4 engins sont sur la carte, batterie pleine");
+    }
+    VERIFIER(sim.grille[d2->pos.lig][d2->pos.col] == STATION && meme_position(d2->pos, r2->pos),
+             "E3  le drone 2 et le robot 2 partent d'une station");
 
-    appliquer_commande(&sim, MODE_AUTO);
-    avancer_temps(&sim);
-    VERIFIER(renfort_d->en_service && renfort_r->en_service && sim.evenements[EVT_RENFORTS_ARRIVENT]
-             && abs(renfort_d->pos.lig - sim.garage.lig) + abs(renfort_d->pos.col - sim.garage.col) <= 1
-             && sim.grille[sim.garage.lig][sim.garage.col] == STATION,
-             "S3  mode auto et pollution > 50 % : un 2e drone et un 2e robot sortent du garage");
+    /* Tab : drone 1, robot 1, drone 2, robot 2, puis on recommence */
+    VERIFIER(sim.engin_actif == DRONE, "E4  au depart, on pilote le drone 1");
+    appliquer_commande(&sim, CHANGER_ENGIN);
+    VERIFIER(sim.engin_actif == ROBOT, "E5  Tab : robot 1");
+    appliquer_commande(&sim, CHANGER_ENGIN);
+    VERIFIER(sim.engin_actif == DRONE_2, "E6  Tab : drone 2");
+    appliquer_commande(&sim, CHANGER_ENGIN);
+    VERIFIER(sim.engin_actif == ROBOT_2, "E7  Tab : robot 2");
+    appliquer_commande(&sim, CHANGER_ENGIN);
+    VERIFIER(sim.engin_actif == DRONE, "E8  Tab : retour au drone 1");
 
-    /* le drone de renfort detecte, le robot de renfort ramasse */
+    /* on pilote le drone 2 : seul lui bouge */
+    sim.engin_actif = DRONE_2;
+    placer(d2, 4, 9);
+    avant = sim.engins[DRONE].pos;
+    appliquer_commande(&sim, DROITE);
+    VERIFIER(d2->pos.lig == 4 && d2->pos.col == 10 && meme_position(sim.engins[DRONE].pos, avant),
+             "E9  une fleche deplace seulement l'engin pilote");
+
+    /* le drone 2 detecte, le robot 2 ramasse */
+    init_test(&sim);
     ajouter_dechet(&sim, 5, 10, PLASTIQUE);
-    placer(renfort_d, 4, 9);
-    detecte_par_renfort = detecter_dechets(&sim, renfort_d);
-    placer(renfort_r, 5, 10);
-    ramasse_par_renfort = ramasser_dechet(&sim, renfort_r);
-    VERIFIER(detecte_par_renfort == 1 && ramasse_par_renfort == 1 && renfort_r->charge[PLASTIQUE] == 1,
-             "S4  le drone de renfort detecte, le robot de renfort ramasse");
+    placer(d2, 4, 9);
+    detecte = detecter_dechets(&sim, d2);
+    placer(r2, 5, 10);
+    ramasse = ramasser_dechet(&sim, r2);
+    VERIFIER(detecte == 1 && ramasse == 1 && r2->charge[PLASTIQUE] == 1,
+             "E10 le drone 2 detecte, le robot 2 ramasse");
 
-    /* la pollution redescend : ils vident leur benne, rentrent et sont ranges */
-    sim.pollution = 300;
-    sim.pollution_definitive = 0;
-    for (t = 0; t < 3 * 60 * TICKS_PAR_SECONDE && !range; t++) {
-        avancer_temps(&sim);
-        sim.pollution = 300;
-        range = nb_renforts_en_service(&sim) == 0;
-    }
-    VERIFIER(range && sim.evenements[EVT_RENFORTS_RENTRENT] && sim.stats.nb_collectes[PLASTIQUE] >= 1,
-             "S5  pollution < 50 % : ils vident leur benne, rentrent au garage et sont ranges");
-
-    /* couper le mode auto les fait rentrer aussi */
-    init_test(&sim);
-    sim.prochaine_apparition = 100000;
-    appliquer_commande(&sim, MODE_AUTO);
-    sim.pollution = 600;
-    attendre_ticks(&sim, 30);
-    appliquer_commande(&sim, MODE_AUTO);
-    range = 0;
-    for (t = 0; t < 3 * 60 * TICKS_PAR_SECONDE && !range; t++) {
-        avancer_temps(&sim);
-        range = nb_renforts_en_service(&sim) == 0;
-    }
-    VERIFIER(range, "S6  mode auto coupe : les renforts rentrent au garage");
-
-    for (graine = 1; graine <= 10; graine++) {   /* 10 parties : renforts appeles, toujours sans panne */
+    /* mode auto : 10 parties de 10 minutes */
+    for (graine = 1; graine <= 10; graine++) {
         srand((unsigned int) graine);
         init_simulation_aleatoire(&sim);
         appliquer_commande(&sim, MODE_AUTO);
         for (t = 0; t < 6000; t++) {
-            if (t == 1000) {
-                sim.pollution = 700;   /* on force la sortie des renforts */
-            }
             avancer_temps(&sim);
+            if (sim.engins[ROBOT].a_destination && sim.engins[ROBOT_2].a_destination
+                && meme_position(sim.engins[ROBOT].destination, sim.engins[ROBOT_2].destination)
+                && indice_dechet_en(&sim, sim.engins[ROBOT].destination.lig, sim.engins[ROBOT].destination.col) != -1) {
+                meme_dechet++;
+            }
+            if (charge_totale(&sim.engins[ROBOT_2]) > 0) {
+                robot2_a_charge = 1;
+            }
         }
         pannes += sim.stats.nb_pannes;
-        appels += sim.stats.nb_appels_renforts;
     }
-    VERIFIER(appels >= 10 && pannes == 0, "S7  10 parties avec renforts : aucune panne");
+    VERIFIER(meme_dechet == 0, "E11 mode auto : les deux robots ne visent jamais le meme dechet");
+    VERIFIER(robot2_a_charge, "E12 mode auto : le robot 2 ramasse aussi des dechets");
+    VERIFIER(pannes == 0, "E13 mode auto, 10 parties avec les 4 engins : aucune panne");
 }
 
 static void test_evenements(void)
@@ -762,7 +763,7 @@ int main(void)
     test_technicien();
     test_commandes();
     test_fleches_batterie_faible();
-    test_renforts();
+    test_deux_equipes();
     test_evenements();
     printf("\n%d test(s) reussi(s), %d echec(s)\n", nb_reussis, nb_echecs);
     return nb_echecs == 0 ? 0 : 1;

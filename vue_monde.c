@@ -548,20 +548,16 @@ static void trier_dessins(int n)
 
 void dessiner_vue_monde(const t_simulation *sim, t_position *survol)
 {
-    const t_engin *e = sim->engins;   /* e[DRONE], e[ROBOT], e[DRONE_RENFORT], e[ROBOT_RENFORT] */
+    const t_engin *e = sim->engins;   /* e[DRONE], e[ROBOT], e[DRONE_2], e[ROBOT_2] */
     const t_engin *pilote = &e[sim->engin_actif];
-    t_suivi *s[NB_ENGINS + 1] = {NULL};   /* positions affichées (NULL : pas sur la carte) */
+    t_suivi *s[NB_ENGINS + 1] = {NULL};   /* positions affichées (NULL : technicien dans sa maison) */
     Camera2D cm;
     int n = 0, i, l, c;
 
     pollution_vue = (float) sim->pollution / POLLUTION_MAX;
     preparer_monde(sim);
     for (i = 0; i < NB_ENGINS; i++) {
-        if (e[i].en_service) {
-            s[i] = suivre(i, e[i].pos);
-        } else {
-            suivis[i].connu = 0;
-        }
+        s[i] = suivre(i, e[i].pos);
     }
     if (sim->technicien.etat != A_LA_MAISON) {
         s[SUIVI_TECH] = suivre(SUIVI_TECH, sim->technicien.pos);
@@ -600,7 +596,7 @@ void dessiner_vue_monde(const t_simulation *sim, t_position *survol)
     /* trajet prévu : un point par case, et un anneau sur la destination */
     if (pilote->a_destination) {
         t_position p = pilote->pos, suivant;
-        Color couleur = couleur_si(sim->engin_actif == DRONE, C_DRONE, C_ROBOT);
+        Color couleur = couleur_engin(sim->engin_actif);
         Vector2 d;
         int pas;
         for (pas = 0; pas < NB_LIGNES * NB_COLONNES; pas++) {
@@ -630,9 +626,10 @@ void dessiner_vue_monde(const t_simulation *sim, t_position *survol)
             ajouter_dessin(&n, (sim->dechets[i].pos.lig + 0.5f) * TC + 5, O_DECHET, i, 0);
         }
     }
-    if (e[ROBOT].etat != TRANSPORTE) ajouter_dessin(&n, s[ROBOT]->p.y + 9, O_ROBOT, ROBOT, 0);
-    if (s[ROBOT_RENFORT] != NULL && e[ROBOT_RENFORT].etat != TRANSPORTE) {
-        ajouter_dessin(&n, s[ROBOT_RENFORT]->p.y + 9, O_ROBOT, ROBOT_RENFORT, 0);
+    for (i = 0; i < NB_ENGINS; i++) {   /* les robots (les drones volent : dessinés à la fin) */
+        if (!est_un_drone(&e[i]) && e[i].etat != TRANSPORTE) {
+            ajouter_dessin(&n, s[i]->p.y + 9, O_ROBOT, i, 0);
+        }
     }
     if (s[SUIVI_TECH] != NULL) ajouter_dessin(&n, s[SUIVI_TECH]->p.y + 7, O_TECHNICIEN, 0, 0);
     trier_dessins(n);
@@ -659,10 +656,10 @@ void dessiner_vue_monde(const t_simulation *sim, t_position *survol)
                 icone_dechet(p, w->type, 1.0f);
                 break;
             }
-            case O_ROBOT: {   /* a = ROBOT ou ROBOT_RENFORT */
+            case O_ROBOT: {   /* a = ROBOT ou ROBOT_2 */
                 const t_engin *r = &e[d->a];
                 Vector2 p = s[d->a]->p;
-                Color coul = couleur_si(r->etat == EN_PANNE, C_EN_PANNE, couleur_si(d->a == ROBOT, C_ROBOT, C_ROBOT_RENFORT));
+                Color coul = couleur_si(r->etat == EN_PANNE, C_EN_PANNE, couleur_engin(r->type));
                 ombre_douce(p.x + 4, p.y + 9, 13, 4.5f);
                 dessiner_etat(r, p, 0);
                 if (r == pilote && r->etat == OPERATIONNEL) coins_selection(p);
@@ -683,14 +680,14 @@ void dessiner_vue_monde(const t_simulation *sim, t_position *survol)
         }
     }
 
-    /* les drones volent au-dessus de tout (le renfort d'abord, puis celui du joueur) */
-    for (i = DRONE_RENFORT; i >= DRONE; i = i - 2) {
-        if (s[i] != NULL && e[i].etat != TRANSPORTE) {
+    /* les drones volent au-dessus de tout */
+    for (i = 0; i < NB_ENGINS; i++) {
+        if (est_un_drone(&e[i]) && e[i].etat != TRANSPORTE) {
             dessiner_etat(&e[i], s[i]->p, 0);
             if (&e[i] == pilote && e[i].etat == OPERATIONNEL) {
                 coins_selection(point(s[i]->p.x, s[i]->p.y - 12));   /* autour du drone, qui vole */
             }
-            drone_monde(s[i]->p, couleur_si(e[i].etat == EN_PANNE, C_EN_PANNE, couleur_si(i == DRONE, C_DRONE, C_DRONE_RENFORT)),
+            drone_monde(s[i]->p, couleur_si(e[i].etat == EN_PANNE, C_EN_PANNE, couleur_engin(e[i].type)),
                         s[i]->cap, e[i].etat == OPERATIONNEL);
         }
     }
