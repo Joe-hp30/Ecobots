@@ -12,10 +12,10 @@
  */
 
 #include <stdio.h>
-#include <stdlib.h>
 #include <string.h>
 #include "simulation.h"
 
+/* Les 4 voisines d'une case : en haut, en bas, à gauche, à droite */
 static const int DL[4] = {-1, 1, 0, 0};
 static const int DC[4] = {0, 0, -1, 1};
 
@@ -30,90 +30,19 @@ void ecrire_message(t_simulation *sim, const char *texte)
     sim->message[TAILLE_MESSAGE - 1] = '\0';
 }
 
-/* Note un événement (bit) : l'IHM le lira avec lire_evenements() pour jouer un son */
+/* Note un événement : l'IHM le verra dans sim->evenements (pour jouer un son) */
 void signaler(t_simulation *sim, t_evenement evt)
 {
-    sim->evenements = sim->evenements | (int) evt;
+    sim->evenements[evt] = 1;
 }
 
-int lire_evenements(t_simulation *sim)
+void effacer_evenements(t_simulation *sim)
 {
-    int evts;
+    int e;
 
-    if (sim == NULL) {
-        return 0;
+    for (e = 0; e < NB_EVENEMENTS; e++) {
+        sim->evenements[e] = 0;
     }
-    evts = sim->evenements;
-    sim->evenements = 0;
-    return evts;
-}
-
-int meme_position(t_position a, t_position b)
-{
-    return a.lig == b.lig && a.col == b.col;
-}
-
-/* ---------- Initialisation ---------- */
-
-static void init_engin(t_engin *engin, t_position depart)
-{
-    memset(engin, 0, sizeof(*engin));
-    engin->pos = depart;
-    engin->batterie = BATTERIE_MAX;
-    engin->etat = OPERATIONNEL;
-}
-
-/* Une fois la grille remplie : engins sur le premier centre de tri trouvé, technicien chez lui,
- * premiers déchets (cachés), et compte à rebours avant le déchet suivant. */
-static void demarrer_partie(t_simulation *sim)
-{
-    int l, c, depart_trouve = 0;
-    t_position depart = {0, 0};
-
-    for (l = 0; l < NB_LIGNES; l++) {
-        for (c = 0; c < NB_COLONNES; c++) {
-            if (sim->grille[l][c] == MAISON) {
-                sim->technicien.maison.lig = l;
-                sim->technicien.maison.col = c;
-            }
-            if (!depart_trouve && est_centre(sim->grille[l][c])) {
-                depart.lig = l;
-                depart.col = c;
-                depart_trouve = 1;
-            }
-        }
-    }
-    init_engin(&sim->drone, depart);
-    init_engin(&sim->robot, depart);
-    sim->technicien.pos = sim->technicien.maison;
-    sim->technicien.etat = A_LA_MAISON;
-    sim->engin_actif = DRONE;
-    sim->en_cours = 1;
-    placer_dechets_depart(sim);
-    sim->prochaine_apparition = delai_apparition(nb_dechets_au_sol(sim));
-    ecrire_message(sim, "Cliquez sur une case pour y envoyer le drone (A : mode automatique).");
-}
-
-/* Réserve fixe : toujours la même (pratique pour les tests et la soutenance) */
-void init_simulation(t_simulation *sim)
-{
-    if (sim == NULL) {
-        return;
-    }
-    memset(sim, 0, sizeof(*sim));   /* aucune valeur au hasard en mémoire */
-    charger_reserve_fixe(sim);
-    demarrer_partie(sim);
-}
-
-/* Réserve générée au hasard, vérifiée par reserve_bien_proportionnee() (extension E1) */
-void init_simulation_aleatoire(t_simulation *sim)
-{
-    if (sim == NULL) {
-        return;
-    }
-    memset(sim, 0, sizeof(*sim));
-    generer_reserve_aleatoire(sim);   /* garde la réserve fixe si aucune réserve tirée n'est correcte */
-    demarrer_partie(sim);
 }
 
 /* ---------- Tests sur les cases ---------- */
@@ -135,49 +64,37 @@ int est_centre(t_case terrain)
     return terrain == CENTRE_PLASTIQUE || terrain == CENTRE_VERRE || terrain == CENTRE_METAL;
 }
 
-/* Type de déchets accepté par un centre de tri (à n'appeler que sur un centre) */
+/* Type de déchets accepté par un centre de tri (à n'appeler que sur un centre).
+ * Les centres sont rangés dans le même ordre que les types : CENTRE_PLASTIQUE, CENTRE_VERRE, CENTRE_METAL. */
 t_type_dechet type_du_centre(t_case terrain)
 {
-    if (terrain == CENTRE_VERRE) {
-        return VERRE;
-    }
-    if (terrain == CENTRE_METAL) {
-        return METAL;
-    }
-    return PLASTIQUE;
+    return (t_type_dechet) (terrain - CENTRE_PLASTIQUE);
 }
 
 /* Centre de tri qui accepte un type de déchets */
 t_case centre_du_type(t_type_dechet type)
 {
-    if (type == VERRE) {
-        return CENTRE_VERRE;
-    }
-    if (type == METAL) {
-        return CENTRE_METAL;
-    }
-    return CENTRE_PLASTIQUE;
+    return (t_case) (CENTRE_PLASTIQUE + type);
 }
 
 /* Un engin peut aller partout sauf sur les obstacles et dans la maison */
 int case_franchissable(const t_simulation *sim, int lig, int col)
 {
-    if (sim == NULL || !est_dans_grille(lig, col)) {
-        return 0;
-    }
-    return !est_obstacle(sim->grille[lig][col]) && sim->grille[lig][col] != MAISON;
+    return est_dans_grille(lig, col) && !est_obstacle(sim->grille[lig][col]) && sim->grille[lig][col] != MAISON;
 }
 
 /* Le technicien peut aller partout sauf sur les obstacles */
 int case_praticable_a_pied(const t_simulation *sim, int lig, int col)
 {
-    if (sim == NULL || !est_dans_grille(lig, col)) {
-        return 0;
-    }
-    return !est_obstacle(sim->grille[lig][col]);
+    return est_dans_grille(lig, col) && !est_obstacle(sim->grille[lig][col]);
 }
 
-/* ---------- Plus courts chemins ---------- */
+int meme_position(t_position a, t_position b)
+{
+    return a.lig == b.lig && a.col == b.col;
+}
+
+/* ---------- Plus courts chemins (parcours en largeur) ---------- */
 
 static int praticable(const t_simulation *sim, int lig, int col, int a_pied)
 {
@@ -189,52 +106,90 @@ static int praticable(const t_simulation *sim, int lig, int col, int a_pied)
 
 /* Stations et centres de tri : un engin en trajet automatique ne fait qu'y arriver, il ne passe
  * pas dessus en chemin (sinon il s'arrêterait pour se recharger ou viderait sa benne). */
-static int case_etape_interdite(const t_simulation *sim, int lig, int col)
+static int case_a_eviter(const t_simulation *sim, int lig, int col)
 {
-    return est_dans_grille(lig, col) && (sim->grille[lig][col] == STATION || est_centre(sim->grille[lig][col]));
+    return sim->grille[lig][col] == STATION || est_centre(sim->grille[lig][col]);
 }
 
-/* Remplit dist[l][c] = nombre de pas pour aller de (l, c) jusqu'à "cible",
- * ou -1 si c'est impossible. Parcours en largeur avec une file.
- * Si "depart" n'est pas NULL, les stations et centres sont évités, sauf "cible" et "depart". */
-static void calculer_distances_en_evitant(const t_simulation *sim, t_position cible, int a_pied,
-                                          const t_position *depart, int dist[NB_LIGNES][NB_COLONNES])
+/* Parcours en largeur. Au départ, la file contient "fin" cases à distance 0 (et dist vaut -1 ailleurs).
+ * On sort une case de la file, et chacune de ses voisines pas encore vue est à "distance + 1".
+ * Si "depart" n'est pas NULL, on évite les stations et les centres de tri, sauf la case "depart". */
+static void parcours_largeur(const t_simulation *sim, t_position file[], int fin, int a_pied,
+                             const t_position *depart, int dist[NB_LIGNES][NB_COLONNES])
 {
-    t_position file[NB_LIGNES * NB_COLONNES];
-    int debut = 0, fin = 0;
-    int l, c, k;
+    int debut = 0, k;
+
+    while (debut < fin) {
+        t_position p = file[debut];
+        debut++;
+        for (k = 0; k < 4; k++) {
+            t_position v;
+            v.lig = p.lig + DL[k];
+            v.col = p.col + DC[k];
+            if (!praticable(sim, v.lig, v.col, a_pied) || dist[v.lig][v.col] != -1) {
+                continue;   /* obstacle, bord, ou case déjà vue */
+            }
+            if (depart != NULL && case_a_eviter(sim, v.lig, v.col) && !meme_position(v, *depart)) {
+                continue;
+            }
+            dist[v.lig][v.col] = dist[p.lig][p.col] + 1;
+            file[fin] = v;
+            fin++;
+        }
+    }
+}
+
+/* Met -1 (inconnu) dans tout le tableau */
+static void vider_distances(int dist[NB_LIGNES][NB_COLONNES])
+{
+    int l, c;
 
     for (l = 0; l < NB_LIGNES; l++) {
         for (c = 0; c < NB_COLONNES; c++) {
             dist[l][c] = -1;
         }
     }
+}
+
+/* dist[l][c] = nombre de pas pour aller de (l, c) jusqu'à "cible", ou -1 si c'est impossible.
+ * Si "depart" n'est pas NULL, les stations et centres sont évités (voir parcours_largeur). */
+static void distances_en_evitant(const t_simulation *sim, t_position cible, int a_pied,
+                                 const t_position *depart, int dist[NB_LIGNES][NB_COLONNES])
+{
+    t_position file[NB_LIGNES * NB_COLONNES];
+
+    vider_distances(dist);
     if (!praticable(sim, cible.lig, cible.col, a_pied)) {
         return;
     }
-
     dist[cible.lig][cible.col] = 0;
-    file[fin++] = cible;
-    while (debut < fin) {
-        t_position p = file[debut++];
-        for (k = 0; k < 4; k++) {
-            int nl = p.lig + DL[k];
-            int nc = p.col + DC[k];
-            if (praticable(sim, nl, nc, a_pied) && dist[nl][nc] == -1
-                && !(depart != NULL && case_etape_interdite(sim, nl, nc)
-                     && !(nl == depart->lig && nc == depart->col))) {
-                dist[nl][nc] = dist[p.lig][p.col] + 1;
-                file[fin].lig = nl;
-                file[fin].col = nc;
-                fin++;
-            }
-        }
-    }
+    file[0] = cible;
+    parcours_largeur(sim, file, 1, a_pied, depart, dist);
 }
 
 void calculer_distances(const t_simulation *sim, t_position cible, int a_pied, int dist[NB_LIGNES][NB_COLONNES])
 {
-    calculer_distances_en_evitant(sim, cible, a_pied, NULL, dist);
+    distances_en_evitant(sim, cible, a_pied, NULL, dist);
+}
+
+/* Même parcours, mais en partant de toutes les stations à la fois */
+void distances_aux_stations(const t_simulation *sim, int dist[NB_LIGNES][NB_COLONNES])
+{
+    t_position file[NB_LIGNES * NB_COLONNES];
+    int l, c, fin = 0;
+
+    vider_distances(dist);
+    for (l = 0; l < NB_LIGNES; l++) {
+        for (c = 0; c < NB_COLONNES; c++) {
+            if (sim->grille[l][c] == STATION) {
+                dist[l][c] = 0;
+                file[fin].lig = l;
+                file[fin].col = c;
+                fin++;
+            }
+        }
+    }
+    parcours_largeur(sim, file, fin, 0, NULL, dist);
 }
 
 /* Distances pour un trajet : un engin contourne les stations et centres qui sont sur son chemin,
@@ -250,7 +205,7 @@ static void distances_trajet(const t_simulation *sim, t_position depart, t_posit
         return;
     }
     direct = dist[depart.lig][depart.col];
-    calculer_distances_en_evitant(sim, arrivee, a_pied, &depart, dist);
+    distances_en_evitant(sim, arrivee, a_pied, &depart, dist);
     if (dist[depart.lig][depart.col] < 0 || dist[depart.lig][depart.col] > direct + DETOUR_MAX) {
         calculer_distances(sim, arrivee, a_pied, dist);   /* détour trop long : chemin direct */
     }
@@ -260,21 +215,21 @@ int distance_trajet(const t_simulation *sim, t_position depart, t_position arriv
 {
     int dist[NB_LIGNES][NB_COLONNES];
 
-    if (sim == NULL || !est_dans_grille(depart.lig, depart.col) || !est_dans_grille(arrivee.lig, arrivee.col)) {
+    if (!est_dans_grille(depart.lig, depart.col) || !est_dans_grille(arrivee.lig, arrivee.col)) {
         return -1;
     }
     distances_trajet(sim, depart, arrivee, a_pied, dist);
     return dist[depart.lig][depart.col];
 }
 
-/* Case suivante sur le plus court chemin de "depart" vers "arrivee".
- * Renvoie "depart" si on est déjà arrivé ou si aucun chemin n'existe. */
+/* Case suivante sur le plus court chemin de "depart" vers "arrivee" : une voisine qui est
+ * un pas plus près du but. Renvoie "depart" si on est déjà arrivé ou si aucun chemin n'existe. */
 t_position prochain_pas(const t_simulation *sim, t_position depart, t_position arrivee, int a_pied)
 {
     int dist[NB_LIGNES][NB_COLONNES];
     int k;
 
-    if (sim == NULL || !est_dans_grille(depart.lig, depart.col) || !est_dans_grille(arrivee.lig, arrivee.col)) {
+    if (!est_dans_grille(depart.lig, depart.col) || !est_dans_grille(arrivee.lig, arrivee.col)) {
         return depart;
     }
     distances_trajet(sim, depart, arrivee, a_pied, dist);
@@ -282,19 +237,17 @@ t_position prochain_pas(const t_simulation *sim, t_position depart, t_position a
         return depart;
     }
     for (k = 0; k < 4; k++) {
-        int nl = depart.lig + DL[k];
-        int nc = depart.col + DC[k];
-        if (est_dans_grille(nl, nc) && dist[nl][nc] == dist[depart.lig][depart.col] - 1) {
-            t_position suivant;
-            suivant.lig = nl;
-            suivant.col = nc;
-            return suivant;
+        t_position v;
+        v.lig = depart.lig + DL[k];
+        v.col = depart.col + DC[k];
+        if (est_dans_grille(v.lig, v.col) && dist[v.lig][v.col] == dist[depart.lig][depart.col] - 1) {
+            return v;
         }
     }
     return depart;
 }
 
-/* Station la plus proche de "depart" (à pied). Renvoie 0 s'il n'y en a aucune d'accessible. */
+/* Station la plus proche de "depart", à pied. Renvoie 0 s'il n'y en a aucune d'accessible. */
 static int station_la_plus_proche(const t_simulation *sim, t_position depart, t_position *station)
 {
     int dist[NB_LIGNES][NB_COLONNES];
@@ -314,30 +267,88 @@ static int station_la_plus_proche(const t_simulation *sim, t_position depart, t_
     return meilleure != -1;
 }
 
+/* ---------- Initialisation ---------- */
+
+static void init_engin(t_engin *engin, t_type_engin type, t_position depart)
+{
+    memset(engin, 0, sizeof(*engin));
+    engin->type = type;
+    engin->pos = depart;
+    engin->batterie = BATTERIE_MAX;
+    engin->etat = OPERATIONNEL;
+    engin->en_service = 1;
+}
+
+/* Une fois la grille remplie : engins sur le premier centre de tri trouvé, renforts rangés au garage
+ * (la station la plus proche de la maison), technicien chez lui, et premiers déchets (cachés). */
+static void demarrer_partie(t_simulation *sim)
+{
+    int l, c, depart_trouve = 0;
+    t_position depart = {0, 0};
+
+    for (l = 0; l < NB_LIGNES; l++) {
+        for (c = 0; c < NB_COLONNES; c++) {
+            if (sim->grille[l][c] == MAISON) {
+                sim->technicien.maison.lig = l;
+                sim->technicien.maison.col = c;
+            }
+            if (!depart_trouve && est_centre(sim->grille[l][c])) {
+                depart.lig = l;
+                depart.col = c;
+                depart_trouve = 1;
+            }
+        }
+    }
+    init_engin(&sim->engins[DRONE], DRONE, depart);
+    init_engin(&sim->engins[ROBOT], ROBOT, depart);
+    if (!station_la_plus_proche(sim, sim->technicien.maison, &sim->garage)) {
+        sim->garage = depart;
+    }
+    init_engin(&sim->engins[DRONE_RENFORT], DRONE_RENFORT, sim->garage);
+    init_engin(&sim->engins[ROBOT_RENFORT], ROBOT_RENFORT, sim->garage);
+    sim->engins[DRONE_RENFORT].en_service = 0;   /* rangés au garage : pas sur la carte */
+    sim->engins[ROBOT_RENFORT].en_service = 0;
+    sim->technicien.pos = sim->technicien.maison;
+    sim->technicien.etat = A_LA_MAISON;
+    sim->engin_actif = DRONE;
+    sim->en_cours = 1;
+    placer_dechets_depart(sim);
+    sim->prochaine_apparition = delai_apparition(nb_dechets_au_sol(sim));
+    ecrire_message(sim, "Cliquez sur une case pour y envoyer le drone (A : mode automatique).");
+}
+
+/* Réserve fixe : toujours la même (pratique pour les tests et la soutenance) */
+void init_simulation(t_simulation *sim)
+{
+    memset(sim, 0, sizeof(*sim));   /* tout à 0 : aucune valeur au hasard en mémoire */
+    charger_reserve_fixe(sim);
+    demarrer_partie(sim);
+}
+
+/* Réserve générée au hasard, vérifiée par reserve_bien_proportionnee() (extension E1) */
+void init_simulation_aleatoire(t_simulation *sim)
+{
+    memset(sim, 0, sizeof(*sim));
+    generer_reserve_aleatoire(sim);   /* garde la réserve fixe si aucune réserve tirée n'est correcte */
+    demarrer_partie(sim);
+}
+
 /* ---------- Engins ---------- */
 
 t_engin *engin_pilote(t_simulation *sim)
 {
-    if (sim->engin_actif == DRONE) {
-        return &sim->drone;
-    }
-    return &sim->robot;
+    return &sim->engins[sim->engin_actif];
 }
 
-t_engin *engin_de_type(t_simulation *sim, t_type_engin type)
+int est_un_drone(const t_engin *engin)
 {
-    if (type == DRONE) {
-        return &sim->drone;
-    }
-    return &sim->robot;
+    return engin->type == DRONE || engin->type == DRONE_RENFORT;
 }
 
-const char *nom_engin(const t_simulation *sim, const t_engin *engin)
+const char *nom_engin(const t_engin *engin)
 {
-    if (sim != NULL && engin == &sim->drone) {
-        return "drone";
-    }
-    return "robot";
+    static const char *NOMS[NB_ENGINS] = {"drone", "robot", "drone de renfort", "robot de renfort"};
+    return NOMS[engin->type];
 }
 
 int charge_totale(const t_engin *engin)
@@ -353,14 +364,7 @@ int charge_totale(const t_engin *engin)
 /* Déplacement d'une case dans une direction. Renvoie 1 si l'engin a bougé, 0 sinon. */
 int deplacer_engin(t_simulation *sim, t_engin *engin, t_commande direction)
 {
-    int lig, col;
-
-    if (sim == NULL || engin == NULL) {
-        return 0;
-    }
-
-    lig = engin->pos.lig;
-    col = engin->pos.col;
+    int lig = engin->pos.lig, col = engin->pos.col;
 
     switch (direction) {
         case HAUT:   lig--; break;
@@ -369,11 +373,9 @@ int deplacer_engin(t_simulation *sim, t_engin *engin, t_commande direction)
         case DROITE: col++; break;
         default:     return 0;   /* pas une direction : on ne bouge pas */
     }
-
     if (!case_franchissable(sim, lig, col)) {
         return 0;
     }
-
     engin->pos.lig = lig;
     engin->pos.col = col;
     return 1;
@@ -388,16 +390,15 @@ static int verifier_pilotable(t_simulation *sim, t_engin *engin)
         case OPERATIONNEL:
             return 1;
         case EN_RECHARGE:
-            snprintf(texte, sizeof(texte), "Le %s se recharge (encore %d s).", nom_engin(sim, engin),
+            snprintf(texte, sizeof(texte), "Le %s se recharge (encore %d s).", nom_engin(engin),
                      (engin->temps_recharge + TICKS_PAR_SECONDE - 1) / TICKS_PAR_SECONDE);
             break;
         case EN_PANNE:
             snprintf(texte, sizeof(texte), "Le %s est en panne : le technicien arrive (Tab : autre engin).",
-                     nom_engin(sim, engin));
+                     nom_engin(engin));
             break;
         default:
-            snprintf(texte, sizeof(texte), "Le %s est ramene a la station par le technicien.",
-                     nom_engin(sim, engin));
+            snprintf(texte, sizeof(texte), "Le %s est ramene a la station par le technicien.", nom_engin(engin));
             break;
     }
     ecrire_message(sim, texte);
@@ -408,19 +409,14 @@ static int verifier_pilotable(t_simulation *sim, t_engin *engin)
  * Renvoie 1 si le trajet est lancé. */
 int definir_destination(t_simulation *sim, int lig, int col)
 {
-    t_engin *engin;
+    t_engin *engin = engin_pilote(sim);
     t_position cible;
     char texte[TAILLE_MESSAGE];
     int distance, besoin;
 
-    if (sim == NULL || !est_dans_grille(lig, col)) {
+    if (!est_dans_grille(lig, col) || !verifier_pilotable(sim, engin)) {
         return 0;
     }
-    engin = engin_pilote(sim);
-    if (!verifier_pilotable(sim, engin)) {
-        return 0;
-    }
-
     cible.lig = lig;
     cible.col = col;
     distance = distance_trajet(sim, engin->pos, cible, 0);
@@ -431,7 +427,7 @@ int definir_destination(t_simulation *sim, int lig, int col)
     }
 
     /* Assez de batterie pour arriver ? (arriver à 0 % n'est permis que sur une station) */
-    besoin = distance * consommation_deplacement(sim, engin);
+    besoin = distance * consommation_deplacement(engin);
     if (besoin > engin->batterie || (besoin == engin->batterie && besoin > 0 && sim->grille[lig][col] != STATION)) {
         snprintf(texte, sizeof(texte), "Batterie insuffisante : ce trajet use %d %%, il reste %d %%.",
                  besoin, engin->batterie);
@@ -457,12 +453,9 @@ int definir_destination(t_simulation *sim, int lig, int col)
 
 /* % de batterie consommés par un pas : le drone vole et consomme plus ;
  * le robot consomme plus quand il est chargé. */
-int consommation_deplacement(const t_simulation *sim, const t_engin *engin)
+int consommation_deplacement(const t_engin *engin)
 {
-    if (sim == NULL || engin == NULL) {
-        return 0;
-    }
-    if (engin == &sim->drone) {
+    if (est_un_drone(engin)) {
         return CONSO_DRONE;
     }
     return CONSO_ROBOT_VIDE + CONSO_ROBOT_PAR_DECHET * charge_totale(engin);
@@ -473,12 +466,8 @@ int consommation_deplacement(const t_simulation *sim, const t_engin *engin)
 int duree_recharge(int batterie)
 {
     int manque = BATTERIE_MAX - batterie;
-    int duree;
+    int duree = (DUREE_RECHARGE * manque + BATTERIE_MAX - 1) / BATTERIE_MAX;   /* arrondi au-dessus */
 
-    if (manque <= 0) {
-        return 1;
-    }
-    duree = (DUREE_RECHARGE * manque + BATTERIE_MAX - 1) / BATTERIE_MAX;   /* arrondi au-dessus */
     if (duree < 1) {
         duree = 1;
     }
@@ -490,9 +479,6 @@ void demarrer_recharge(t_simulation *sim, t_engin *engin)
 {
     char texte[TAILLE_MESSAGE];
 
-    if (sim == NULL || engin == NULL) {
-        return;
-    }
     engin->etat = EN_RECHARGE;
     engin->a_destination = 0;
     engin->duree_recharge = duree_recharge(engin->batterie);
@@ -500,7 +486,7 @@ void demarrer_recharge(t_simulation *sim, t_engin *engin)
     engin->batterie_debut_recharge = engin->batterie;
     sim->stats.nb_recharges++;
     signaler(sim, EVT_RECHARGE);
-    snprintf(texte, sizeof(texte), "Recharge du %s : %d,%d s.", nom_engin(sim, engin),
+    snprintf(texte, sizeof(texte), "Recharge du %s : %d,%d s.", nom_engin(engin),
              engin->duree_recharge / TICKS_PAR_SECONDE, engin->duree_recharge % TICKS_PAR_SECONDE);
     ecrire_message(sim, texte);
 }
@@ -510,16 +496,12 @@ void declencher_panne(t_simulation *sim, t_engin *engin)
 {
     char texte[TAILLE_MESSAGE];
 
-    if (sim == NULL || engin == NULL) {
-        return;
-    }
     engin->batterie = 0;
     engin->etat = EN_PANNE;
     engin->a_destination = 0;
     sim->stats.nb_pannes++;
     signaler(sim, EVT_PANNE);
-    snprintf(texte, sizeof(texte), "Panne de batterie du %s ! Le technicien quitte sa maison.",
-             nom_engin(sim, engin));
+    snprintf(texte, sizeof(texte), "Panne de batterie du %s ! Le technicien quitte sa maison.", nom_engin(engin));
     ecrire_message(sim, texte);
 }
 
@@ -533,10 +515,10 @@ static void arriver_sur_case(t_simulation *sim, t_engin *engin, int conso)
         engin->batterie = 0;
     }
 
-    if (engin == &sim->drone) {
-        detecter_dechets(sim);
-    } else if (!deposer_dechets(sim)) {
-        ramasser_dechet(sim);
+    if (est_un_drone(engin)) {
+        detecter_dechets(sim, engin);
+    } else if (!deposer_dechets(sim, engin)) {
+        ramasser_dechet(sim, engin);
     }
 
     if (sim->grille[engin->pos.lig][engin->pos.col] == STATION && engin->batterie < BATTERIE_MAX) {
@@ -545,7 +527,7 @@ static void arriver_sur_case(t_simulation *sim, t_engin *engin, int conso)
         declencher_panne(sim, engin);
     } else if (engin->batterie <= SEUIL_BATTERIE_FAIBLE && engin->batterie + conso > SEUIL_BATTERIE_FAIBLE) {
         snprintf(texte, sizeof(texte), "Batterie faible du %s (%d %%) : allez sur une station (+).",
-                 nom_engin(sim, engin), engin->batterie);
+                 nom_engin(engin), engin->batterie);
         ecrire_message(sim, texte);
         signaler(sim, EVT_BATTERIE_FAIBLE);
     }
@@ -555,13 +537,12 @@ static void arriver_sur_case(t_simulation *sim, t_engin *engin, int conso)
 
 void appliquer_commande(t_simulation *sim, t_commande cmd)
 {
-    t_engin *engin;
+    t_engin *engin = engin_pilote(sim);
     int conso;
 
-    if (sim == NULL || !sim->en_cours) {
+    if (!sim->en_cours) {
         return;
     }
-
     switch (cmd) {
         case QUITTER:
             sim->en_cours = 0;
@@ -586,13 +567,12 @@ void appliquer_commande(t_simulation *sim, t_commande cmd)
         case BAS:
         case GAUCHE:
         case DROITE:
-            engin = engin_pilote(sim);
             if (!verifier_pilotable(sim, engin)) {
                 break;
             }
             engin->a_destination = 0;   /* une touche annule le trajet automatique */
             engin->reprise_en_main = DUREE_REPRISE_EN_MAIN;   /* le joueur a la main, même en mode auto */
-            conso = consommation_deplacement(sim, engin);   /* avant un éventuel ramassage */
+            conso = consommation_deplacement(engin);   /* avant un éventuel ramassage */
             if (!deplacer_engin(sim, engin, cmd)) {
                 ecrire_message(sim, "Deplacement impossible (obstacle, maison ou bord).");
                 signaler(sim, EVT_REFUS);
@@ -609,7 +589,7 @@ void appliquer_commande(t_simulation *sim, t_commande cmd)
 
 /* ---------- Le temps qui passe ---------- */
 
-/* Trajet automatique (clic) et recharge d'un engin, pendant un tick */
+/* Recharge, ou un pas du trajet automatique (clic ou mode auto) d'un engin, pendant un tick */
 static void mettre_a_jour_engin(t_simulation *sim, t_engin *engin)
 {
     char texte[TAILLE_MESSAGE];
@@ -624,7 +604,7 @@ static void mettre_a_jour_engin(t_simulation *sim, t_engin *engin)
         if (engin->temps_recharge <= 0) {
             engin->batterie = BATTERIE_MAX;
             engin->etat = OPERATIONNEL;
-            snprintf(texte, sizeof(texte), "Le %s est recharge a 100 %%.", nom_engin(sim, engin));
+            snprintf(texte, sizeof(texte), "Le %s est recharge a 100 %%.", nom_engin(engin));
             ecrire_message(sim, texte);
             signaler(sim, EVT_RECHARGE_FINIE);
         }
@@ -634,7 +614,7 @@ static void mettre_a_jour_engin(t_simulation *sim, t_engin *engin)
     if (engin->etat != OPERATIONNEL || !engin->a_destination) {
         return;
     }
-    if (engin->attente_pas > 0) {
+    if (engin->attente_pas > 0) {   /* un pas tous les TICKS_PAR_CASE_ENGIN ticks */
         engin->attente_pas--;
         return;
     }
@@ -645,26 +625,12 @@ static void mettre_a_jour_engin(t_simulation *sim, t_engin *engin)
         engin->a_destination = 0;   /* arrivé, ou plus de chemin */
         return;
     }
-    conso = consommation_deplacement(sim, engin);
+    conso = consommation_deplacement(engin);
     engin->pos = suivant;
     arriver_sur_case(sim, engin, conso);
     if (meme_position(engin->pos, engin->destination)) {
         engin->a_destination = 0;
     }
-}
-
-/* Renvoie 1 et remplit "cible" si un engin attend le technicien */
-static int engin_en_attente(t_simulation *sim, t_type_engin *cible)
-{
-    if (sim->drone.etat == EN_PANNE) {
-        *cible = DRONE;
-        return 1;
-    }
-    if (sim->robot.etat == EN_PANNE) {
-        *cible = ROBOT;
-        return 1;
-    }
-    return 0;
 }
 
 /* Le technicien, pendant un tick : il part de sa maison, va chercher l'engin en panne,
@@ -674,27 +640,28 @@ static void mettre_a_jour_technicien(t_simulation *sim)
     t_technicien *tech = &sim->technicien;
     t_engin *engin;
     char texte[TAILLE_MESSAGE];
-    t_type_engin cible;
+    int t;
 
-    /* Libre (chez lui ou sur le retour) : une panne le fait partir */
-    if ((tech->etat == A_LA_MAISON || tech->etat == RENTRE) && engin_en_attente(sim, &cible)) {
-        if (tech->etat == A_LA_MAISON) {
-            signaler(sim, EVT_TECHNICIEN_PART);
+    /* Libre (chez lui ou sur le retour) : un engin en panne le fait partir */
+    for (t = 0; t < NB_ENGINS && (tech->etat == A_LA_MAISON || tech->etat == RENTRE); t++) {
+        if (sim->engins[t].en_service && sim->engins[t].etat == EN_PANNE) {
+            if (tech->etat == A_LA_MAISON) {
+                signaler(sim, EVT_TECHNICIEN_PART);
+            }
+            tech->etat = VA_CHERCHER;
+            tech->cible = (t_type_engin) t;
+            tech->attente_pas = 0;
         }
-        tech->etat = VA_CHERCHER;
-        tech->cible = cible;
-        tech->attente_pas = 0;
     }
     if (tech->etat == A_LA_MAISON) {
         return;
     }
-
-    if (tech->attente_pas > 0) {
+    if (tech->attente_pas > 0) {   /* un pas tous les TICKS_PAR_CASE_PIETON ticks */
         tech->attente_pas--;
         return;
     }
     tech->attente_pas = TICKS_PAR_CASE_PIETON - 1;
-    engin = engin_de_type(sim, tech->cible);
+    engin = &sim->engins[tech->cible];
 
     switch (tech->etat) {
         case VA_CHERCHER:
@@ -705,7 +672,7 @@ static void mettre_a_jour_technicien(t_simulation *sim)
                 }
                 engin->etat = TRANSPORTE;
                 tech->etat = RAMENE;
-                snprintf(texte, sizeof(texte), "Le technicien a recupere le %s.", nom_engin(sim, engin));
+                snprintf(texte, sizeof(texte), "Le technicien a recupere le %s.", nom_engin(engin));
                 ecrire_message(sim, texte);
             }
             break;
@@ -718,71 +685,38 @@ static void mettre_a_jour_technicien(t_simulation *sim)
                 signaler(sim, EVT_TECHNICIEN_DEPOSE);
                 tech->etat = RENTRE;
                 snprintf(texte, sizeof(texte), "Le %s est depose a la station ; le technicien rentre.",
-                         nom_engin(sim, engin));
+                         nom_engin(engin));
                 ecrire_message(sim, texte);
             }
             break;
 
-        case RENTRE:
+        default:   /* RENTRE */
             tech->pos = prochain_pas(sim, tech->pos, tech->maison, 1);
             if (meme_position(tech->pos, tech->maison)) {
                 tech->etat = A_LA_MAISON;
             }
             break;
-
-        default:
-            break;
     }
 }
-
-/* Distance (en pas) de chaque case jusqu'à la station la plus proche, en volant ou en roulant */
-void distances_aux_stations(const t_simulation *sim, int dist[NB_LIGNES][NB_COLONNES])
-{
-    t_position file[NB_LIGNES * NB_COLONNES];
-    int debut = 0, fin = 0, l, c, k;
-
-    for (l = 0; l < NB_LIGNES; l++) {
-        for (c = 0; c < NB_COLONNES; c++) {
-            dist[l][c] = -1;
-            if (sim->grille[l][c] == STATION) {
-                dist[l][c] = 0;
-                file[fin].lig = l;
-                file[fin].col = c;
-                fin++;
-            }
-        }
-    }
-    while (debut < fin) {
-        t_position p = file[debut++];
-        for (k = 0; k < 4; k++) {
-            int nl = p.lig + DL[k], nc = p.col + DC[k];
-            if (praticable(sim, nl, nc, 0) && dist[nl][nc] == -1) {
-                dist[nl][nc] = dist[p.lig][p.col] + 1;
-                file[fin].lig = nl;
-                file[fin].col = nc;
-                fin++;
-            }
-        }
-    }
-}
-
 
 void avancer_temps(t_simulation *sim)
 {
-    if (sim == NULL || !sim->en_cours) {
+    int t;
+
+    if (!sim->en_cours) {
         return;
     }
-    if (sim->drone.reprise_en_main > 0) {
-        sim->drone.reprise_en_main--;
+    for (t = DRONE; t <= ROBOT; t++) {   /* le drone et le robot du joueur */
+        if (sim->engins[t].reprise_en_main > 0) {
+            sim->engins[t].reprise_en_main--;
+        }
     }
-    if (sim->robot.reprise_en_main > 0) {
-        sim->robot.reprise_en_main--;
+    piloter_automatiquement(sim);   /* mode auto, et renforts (qui se pilotent toujours seuls) */
+    for (t = 0; t < NB_ENGINS; t++) {
+        if (sim->engins[t].en_service) {
+            mettre_a_jour_engin(sim, &sim->engins[t]);
+        }
     }
-    if (sim->mode_auto) {
-        piloter_automatiquement(sim);
-    }
-    mettre_a_jour_engin(sim, &sim->drone);
-    mettre_a_jour_engin(sim, &sim->robot);
     mettre_a_jour_technicien(sim);
     faire_apparaitre_dechet(sim);
     mettre_a_jour_pollution(sim);

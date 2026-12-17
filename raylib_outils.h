@@ -41,6 +41,8 @@ static const Color C_TOIT         = {196, 82, 60, 255};
 static const Color C_BOIS         = {122, 76, 46, 255};
 static const Color C_VITRE        = {176, 224, 248, 255};
 static const Color C_DRONE        = {45, 104, 232, 255};
+static const Color C_DRONE_RENFORT = {28, 160, 200, 255};   /* renforts : autres couleurs */
+static const Color C_ROBOT_RENFORT = {205, 55, 95, 255};
 static const Color C_ROBOT        = {245, 140, 35, 255};
 static const Color C_GILET        = {255, 122, 42, 255};
 static const Color C_PEAU         = {240, 196, 140, 255};
@@ -102,28 +104,35 @@ void triangle(Vector2 a, Vector2 b, Vector2 c, Color couleur);
 void ligne(float x1, float y1, float x2, float y2, float epaisseur, Color c);
 void ombre(float cx, float cy, float rx, float ry);
 unsigned int hasard_case(int lig, int col, int sel);   /* toujours le même nombre pour une case */
-const t_engin *engin_suivi(const t_simulation *sim);  /* l'engin que le joueur pilote */
 
 /* ---------- Icônes (centrées en c ; k = échelle, 1 = taille normale) ---------- */
 
 void icone_dechet(Vector2 c, t_type_dechet type, float k);
 void icone_drone(Vector2 c, Color couleur, float k, int helices_tournent);
-void icone_robot(Vector2 c, Color couleur, float k, const int *charge);
-void icone_robot_sens(Vector2 c, Color couleur, float k, const int *charge, float sens);
+void icone_robot(Vector2 c, Color couleur, float k, const int *charge, float sens);   /* sens : 1 ou -1 */
 void icone_technicien(Vector2 c, float k, int marche);
 void dessiner_etat(const t_engin *engin, Vector2 c, int pilote);   /* anneau : piloté, panne, recharge */
 
+/* ---------- Déplacements fluides ----------
+ * Le moteur fait sauter les engins de case en case ; à l'écran, ils glissent doucement.
+ * Une position affichée par engin (indices DRONE... ROBOT_RENFORT) et une pour le technicien. */
+
+#define SUIVI_TECH NB_ENGINS
+typedef struct {
+    Vector2 p;      /* position affichée, dans la carte (une case = TAILLE_CASE, sans le bandeau) */
+    float cap;      /* direction du drone, en radians */
+    float sens;     /* robot : 1 = vers la gauche, -1 = vers la droite */
+    int connu;      /* 0 : pas encore affiché (il ira directement sur sa case) */
+} t_suivi;
+extern t_suivi suivis[NB_ENGINS + 1];
+t_suivi *suivre(int qui, t_position case_reelle);
+Vector2 centre_case(t_position p);   /* centre d'une case, dans la carte */
+
 /* ---------- Les deux vues de la réserve ---------- */
 
-enum { SUIVI_DRONE, SUIVI_ROBOT, SUIVI_TECH, NB_SUIVIS };   /* ce dont on suit la position affichée */
-
-int vue_classique_active(void);
-void dessiner_vue_monde(const t_simulation *sim, int souris_x, int souris_y);
-int souris_vers_case_monde(int x, int y, t_position *p);
+void dessiner_vue_monde(const t_simulation *sim, t_position *survol);
 void liberer_monde(void);
 void voile_pollution(const t_simulation *sim, Rectangle zone);
-
-void dessiner_vue_classique(const t_simulation *sim, int souris_x, int souris_y);
-int souris_vers_case_classique(int x, int y, t_position *p);
+void dessiner_vue_classique(const t_simulation *sim, t_position *survol);
 
 #endif

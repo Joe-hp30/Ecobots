@@ -33,11 +33,11 @@ static void traiter_saisies(t_simulation *sim)
 /* Un bip (caractère '\a') pour les événements importants : la console n'a pas d'autres sons */
 static void bip_si_important(t_simulation *sim)
 {
-    int evts = lire_evenements(sim);
-
-    if (evts & (EVT_PANNE | EVT_ALERTE_POLLUTION | EVT_POLLUTION_DEFINITIVE)) {
+    if (sim->evenements[EVT_PANNE] || sim->evenements[EVT_ALERTE_POLLUTION]
+        || sim->evenements[EVT_POLLUTION_DEFINITIVE]) {
         printf("\a");
     }
+    effacer_evenements(sim);
 }
 
 /* Joue une simulation en temps réel, jusqu'à ce que l'utilisateur appuie sur Échap.

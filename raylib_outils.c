@@ -13,7 +13,7 @@
  *   BeginDrawing, EndDrawing, BeginMode2D, EndMode2D, ClearBackground, GetScreenWidth,
  *   GetScreenHeight, GetMousePosition, GetScreenToWorld2D, GetTime, DrawRectangleRec,
  *   DrawRectangleRounded, DrawCircleV, DrawEllipse, DrawRing, DrawTriangle, DrawLineEx,
- *   LoadFontFromMemory, UnloadFont, GetFontDefault, SetTextureFilter, DrawTextEx, MeasureTextEx, Fade.
+ *   LoadFontFromMemory, UnloadFont, SetTextureFilter, DrawTextEx, MeasureTextEx, Fade.
  */
 
 #include <stdio.h>
@@ -27,39 +27,28 @@
 /* Un point (x, y) */
 Vector2 point(float x, float y)
 {
-    Vector2 p;
-    p.x = x;
-    p.y = y;
+    Vector2 p = {x, y};
     return p;
 }
 
 /* Un rectangle : coin en haut à gauche (x, y), largeur w, hauteur h */
 Rectangle rect(float x, float y, float w, float h)
 {
-    Rectangle r;
-    r.x = x;
-    r.y = y;
-    r.width = w;
-    r.height = h;
+    Rectangle r = {x, y, w, h};
     return r;
 }
 
 /* Une couleur opaque (rouge, vert, bleu de 0 à 255) */
 Color rgb(int r, int g, int b)
 {
-    Color c;
-    c.r = (unsigned char) r;
-    c.g = (unsigned char) g;
-    c.b = (unsigned char) b;
-    c.a = 255;
+    Color c = {(unsigned char) r, (unsigned char) g, (unsigned char) b, 255};
     return c;
 }
 
 /* Une couleur avec transparence a (0 = invisible, 255 = opaque) */
 Color rgba(int r, int g, int b, int a)
 {
-    Color c = rgb(r, g, b);
-    c.a = (unsigned char) a;
+    Color c = {(unsigned char) r, (unsigned char) g, (unsigned char) b, (unsigned char) a};
     return c;
 }
 
@@ -103,10 +92,11 @@ Color plus_sombre(Color c, float k)
 
 Camera2D camera = {{0.0f, 0.0f}, {0.0f, 0.0f}, 0.0f, 1.0f};
 
-/* La largeur virtuelle est fixe. Si l'écran est plus haut que la fenêtre virtuelle, on garde toute
- * la largeur et c'est le bandeau du haut qui grandit pour combler : plus de bordure.
- * (Au-delà de BANDEAU_MAX, sur un écran très haut, il reste de petites bandes en haut et en bas.) */
-#define BANDEAU_MAX 130
+/* La fenêtre virtuelle (bandeau + carte + panneau) est agrandie le plus possible sans être déformée.
+ * Si l'écran est plus haut qu'elle, on garde toute la largeur : le bandeau grandit un peu (jusqu'à
+ * BANDEAU_MAX) et ce qui reste fait une bande en bas de l'écran, pas en haut.
+ * Si l'écran est plus large, on garde toute la hauteur et il reste de petites bandes sur les côtés. */
+#define BANDEAU_MAX 60
 float bandeau = HAUT_BANDEAU;                /* hauteur réelle du bandeau */
 float hauteur_virtuelle = HAUTEUR_FENETRE;   /* bandeau + carte */
 
@@ -125,8 +115,7 @@ void commencer_dessin(void)
         if (bandeau > BANDEAU_MAX) {
             bandeau = BANDEAU_MAX;
         }
-        hauteur_virtuelle = bandeau + HAUTEUR_GRILLE;
-        camera.offset.y = (sh - hauteur_virtuelle * zx) / 2.0f;
+        hauteur_virtuelle = sh / zx;   /* tout l'écran : la bande du bas fait partie de la fenêtre */
     } else {                    /* écran plus large : toute la hauteur, petites bandes sur les côtés */
         camera.zoom = zy;
         bandeau = HAUT_BANDEAU;
@@ -159,73 +148,47 @@ void position_souris(int *x, int *y)
 #define NB_TAILLES 10
 static const int TAILLES[NB_TAILLES] = {16, 20, 24, 28, 34, 42, 56, 80, 120, 170};
 static Font polices[2][NB_TAILLES];   /* [0] moyenne, [1] grasse */
-static int polices_chargees = 0;
 
 void charger_polices(void)
 {
-    int codes[191], n = 0, c, g, i;
+    int codes[191], n = 0, c, i;
 
     for (c = 32; c < 127; c++) {    /* lettres, chiffres et ponctuation (ASCII) */
-        codes[n] = c;
-        n++;
+        codes[n++] = c;
     }
     for (c = 160; c < 256; c++) {   /* lettres accentuées (é, è, à, ç...) */
-        codes[n] = c;
-        n++;
+        codes[n++] = c;
     }
-
-    for (g = 0; g < 2; g++) {
-        for (i = 0; i < NB_TAILLES; i++) {
-            Font f;
-            if (g == 0) {
-                f = LoadFontFromMemory(".ttf", POLICE_MOYENNE, (int) sizeof(POLICE_MOYENNE), TAILLES[i], codes, n);
-            } else {
-                f = LoadFontFromMemory(".ttf", POLICE_GRASSE, (int) sizeof(POLICE_GRASSE), TAILLES[i], codes, n);
-            }
-            if (f.texture.id == 0) {
-                f = GetFontDefault();   /* au cas où : la police de base de raylib */
-            } else {
-                SetTextureFilter(f.texture, TEXTURE_FILTER_BILINEAR);
-            }
-            polices[g][i] = f;
-        }
+    for (i = 0; i < NB_TAILLES; i++) {
+        polices[0][i] = LoadFontFromMemory(".ttf", POLICE_MOYENNE, (int) sizeof(POLICE_MOYENNE), TAILLES[i], codes, n);
+        polices[1][i] = LoadFontFromMemory(".ttf", POLICE_GRASSE, (int) sizeof(POLICE_GRASSE), TAILLES[i], codes, n);
+        SetTextureFilter(polices[0][i].texture, TEXTURE_FILTER_BILINEAR);
+        SetTextureFilter(polices[1][i].texture, TEXTURE_FILTER_BILINEAR);
     }
-    polices_chargees = 1;
 }
 
 void liberer_polices(void)
 {
-    int g, i;
-
-    if (!polices_chargees) {
-        return;
-    }
-    for (g = 0; g < 2; g++) {
-        for (i = 0; i < NB_TAILLES; i++) {
-            if (polices[g][i].texture.id != GetFontDefault().texture.id) {
-                UnloadFont(polices[g][i]);
-            }
-        }
-    }
-    polices_chargees = 0;
-}
-
-float echelle_texte = 1.0f;   /* > 1 quand on écrit dans la vue du monde (zoomée) */
-
-Font police(int gras, float taille)
-{
-    float besoin = taille * camera.zoom * echelle_texte;
     int i;
 
-    if (!polices_chargees) {
-        return GetFontDefault();
+    for (i = 0; i < NB_TAILLES; i++) {
+        UnloadFont(polices[0][i]);
+        UnloadFont(polices[1][i]);
     }
-    for (i = 0; i < NB_TAILLES - 1 && TAILLES[i] < besoin; i++) {
+}
+
+float echelle_texte = 1.0f;   /* < 1 quand on écrit dans le panneau (affiché à 85 %) */
+
+/* La plus petite taille de police préparée qui est assez grande pour le texte à l'écran */
+static Font police(int gras, float taille)
+{
+    float besoin = taille * camera.zoom * echelle_texte;
+    int i = 0;
+
+    while (i < NB_TAILLES - 1 && TAILLES[i] < besoin) {
+        i++;
     }
-    if (gras) {
-        return polices[1][i];
-    }
-    return polices[0][i];
+    return polices[gras][i];
 }
 
 float largeur_texte(const char *s, float taille, int gras)
@@ -323,13 +286,68 @@ unsigned int hasard_case(int lig, int col, int sel)
     return (unsigned int) table_hasard[i];
 }
 
-/* L'engin que le joueur pilote en ce moment */
-const t_engin *engin_suivi(const t_simulation *sim)
+/* ---------- Déplacements fluides ---------- */
+
+t_suivi suivis[NB_ENGINS + 1];
+
+/* Centre d'une case, dans la carte (une case = TAILLE_CASE) */
+Vector2 centre_case(t_position p)
 {
-    if (sim->engin_actif == DRONE) {
-        return &sim->drone;
+    return point((p.col + 0.5f) * TAILLE_CASE, (p.lig + 0.5f) * TAILLE_CASE);
+}
+
+/* Fait avancer la position affichée de "qui" vers sa vraie case, à vitesse constante (comme un vrai
+ * déplacement), et tourne l'engin dans la direction où il va. */
+t_suivi *suivre(int qui, t_position case_reelle)
+{
+    t_suivi *s = &suivis[qui];
+    Vector2 cible = centre_case(case_reelle);
+    float dt = GetFrameTime();
+    float dx = cible.x - s->p.x, dy = cible.y - s->p.y;
+    float distance = sqrtf(dx * dx + dy * dy);
+    float pas = 5.2f * TAILLE_CASE * dt;   /* un peu plus de 5 cases par seconde : la vitesse des engins */
+    float voulu, diff, k;
+
+    if (qui == SUIVI_TECH) {
+        pas = 3.5f * TAILLE_CASE * dt;     /* le technicien marche moins vite (une case toutes les 0,3 s) */
     }
-    return &sim->robot;
+    /* première image, ou saut de plus de 3 cases (nouvelle partie, engin porté) : on y va directement */
+    if (!s->connu || distance > 3 * TAILLE_CASE) {
+        s->p = cible;
+        s->connu = 1;
+        if (s->sens == 0.0f) {
+            s->sens = 1.0f;
+        }
+        return s;
+    }
+    if (distance > 1.2f * TAILLE_CASE) {
+        pas = pas * 2.0f;   /* en retard de plus d'une case : il rattrape */
+    }
+    if (distance <= pas) {
+        s->p = cible;       /* arrivé sur sa case */
+        return s;
+    }
+    dx = dx / distance * pas;   /* on avance de "pas" dans la direction de la cible */
+    dy = dy / distance * pas;
+    s->p.x = s->p.x + dx;
+    s->p.y = s->p.y + dy;
+
+    /* on tourne doucement vers la direction du mouvement (angle en radians) */
+    voulu = atan2f(dy, dx);
+    diff = voulu - s->cap;
+    while (diff > PI) diff -= 2 * PI;    /* on prend le plus court chemin pour tourner */
+    while (diff < -PI) diff += 2 * PI;
+    k = dt * 12.0f;
+    if (k > 1.0f) {
+        k = 1.0f;
+    }
+    s->cap = s->cap + diff * k;
+    if (dx < -0.01f) {
+        s->sens = 1.0f;    /* il va vers la gauche */
+    } else if (dx > 0.01f) {
+        s->sens = -1.0f;   /* il va vers la droite */
+    }
+    return s;
 }
 
 /* ---------- Déchets ---------- */
@@ -384,7 +402,6 @@ void icone_drone(Vector2 c, Color couleur, float k, int helices_tournent)
     DrawCircleV(c, 2.2f * k, WHITE);
 }
 
-/* Robot centré en c ; charge = déchets transportés par type (ou NULL) */
 /* Bord gauche d'un morceau du robot qui commence à "a" et fait "w" de large (en unités du dessin).
  * Si le robot est retourné (sens = -1), le morceau passe de l'autre côté, comme dans un miroir. */
 static float x_robot(float cx, float a, float w, float k, float sens)
@@ -395,11 +412,11 @@ static float x_robot(float cx, float a, float w, float k, float sens)
     return cx - (a + w) * k;
 }
 
-/* Robot centré en c ; charge = déchets transportés par type (ou NULL) ;
+/* Robot centré en c ; charge = déchets transportés par type ;
  * sens = 1 : cabine à gauche (il roule vers la gauche), -1 : retourné (il roule vers la droite) */
-void icone_robot_sens(Vector2 c, Color couleur, float k, const int *charge, float sens)
+void icone_robot(Vector2 c, Color couleur, float k, const int *charge, float sens)
 {
-    int t, n, slot = 0;
+    int t, n, place = 0;
 
     for (n = -1; n <= 1; n++) {   /* roues */
         DrawCircleV(point(c.x + n * 8.0f * k, c.y + 7 * k), 3.8f * k, C_METAL_FONCE);
@@ -409,18 +426,11 @@ void icone_robot_sens(Vector2 c, Color couleur, float k, const int *charge, floa
     rect_arrondi(x_robot(c.x, -11, 9, k, sens), c.y - 12 * k, 9 * k, 8 * k, 2 * k, plus_sombre(couleur, 0.78f));      /* cabine */
     DrawRectangleRec(rect(x_robot(c.x, -9.5f, 6, k, sens), c.y - 10.5f * k, 6 * k, 4 * k), C_VITRE);
     rect_arrondi(x_robot(c.x, -0.5f, 12, k, sens), c.y - 10 * k, 12 * k, 6 * k, 1.5f * k, C_METAL_FONCE);               /* benne */
-    if (charge != NULL) {
-        for (t = 0; t < NB_TYPES_DECHETS; t++) {
-            for (n = 0; n < charge[t] && slot < CAPACITE_ROBOT; n++, slot++) {
-                DrawCircleV(point(c.x + sens * (2.5f + slot * 3.5f) * k, c.y - 9 * k), 2.0f * k, C_TYPE[t]);
-            }
+    for (t = 0; t < NB_TYPES_DECHETS; t++) {   /* un petit rond de couleur par déchet transporté */
+        for (n = 0; n < charge[t] && place < CAPACITE_ROBOT; n++, place++) {
+            DrawCircleV(point(c.x + sens * (2.5f + place * 3.5f) * k, c.y - 9 * k), 2.0f * k, C_TYPE[t]);
         }
     }
-}
-
-void icone_robot(Vector2 c, Color couleur, float k, const int *charge)
-{
-    icone_robot_sens(c, couleur, k, charge, 1.0f);
 }
 
 /* Technicien centré en c ; marche = jambes animées */

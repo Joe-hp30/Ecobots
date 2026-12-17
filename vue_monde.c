@@ -26,7 +26,6 @@
 #define MAX_DECOR       (NB_LIGNES * NB_COLONNES * 4)
 #define MAX_DESSINS     (MAX_DECOR + MAX_DECHETS + 16)
 
-static int vue_classique = 0;                 /* 1 = ancienne vue (touche V) */
 static float pollution_vue = 0.0f;            /* pollution de 0 à 1, pour teinter le dessin */
 static int monde_pret = 0;
 static Texture2D tex_sol;
@@ -41,16 +40,6 @@ typedef struct {
 } t_decor;
 static t_decor decor[MAX_DECOR];
 static int nb_decor = 0;
-
-void basculer_vue(void)
-{
-    vue_classique = !vue_classique;
-}
-
-int vue_classique_active(void)
-{
-    return vue_classique;
-}
 
 /* Nombre au hasard entre 0 et 1, toujours le même pour une case et un "sel" */
 static float hasard01(int lig, int col, int sel)
@@ -377,7 +366,7 @@ static void batiment_monde(t_case terrain, int lig, int col)
 }
 
 /* Petites touffes d'herbe, fleurs et buissons, seulement sur l'herbe et seulement à l'écran */
-static void herbes_monde(const t_simulation *sim, Rectangle vue)
+static void herbes_monde(const t_simulation *sim)
 {
     int n;
 
@@ -385,8 +374,7 @@ static void herbes_monde(const t_simulation *sim, Rectangle vue)
         float x = hasard01(n, 5, 15) * NB_COLONNES * TC, y = hasard01(n, 6, 16) * NB_LIGNES * TC;
         float k = 0.6f + hasard01(n, 7, 17) * 0.7f;
         int l = (int) (y / TC), c = (int) (x / TC);
-        if (x < vue.x - 10 || x > vue.x + vue.width + 10 || y < vue.y - 10 || y > vue.y + vue.height + 10
-            || sim->grille[l][c] != LIBRE) {
+        if (sim->grille[l][c] != LIBRE) {
             continue;
         }
         if (n % 9 == 0) {        /* fleur */
@@ -405,13 +393,13 @@ static void herbes_monde(const t_simulation *sim, Rectangle vue)
     }
 }
 
-static void vagues_monde(const t_simulation *sim, int l0, int l1, int c0, int c1)
+static void vagues_monde(const t_simulation *sim)
 {
     float t = temps();
     int l, c;
 
-    for (l = l0; l <= l1; l++) {
-        for (c = c0; c <= c1; c++) {
+    for (l = 0; l < NB_LIGNES; l++) {
+        for (c = 0; c < NB_COLONNES; c++) {
             unsigned int h = hasard_case(l, c, 1);
             float o, x, y;
             if (sim->grille[l][c] != EAU || h % 3 == 0) {
@@ -477,77 +465,6 @@ static void fumee_pollution(const t_dechet *w, Vector2 p, float k)
         DrawCircleV(point(p.x + 3 * k * sinf(phase * 6.0f + i), p.y - (8 + phase * 26) * k), (2.5f + 4.0f * phase) * k,
                     Fade(rgb(80, 80, 76), 0.6f * (1.0f - phase)));
     }
-}
-
-/* --- Engins : positions fluides et orientation --- */
-
-typedef struct {
-    Vector2 p;      /* position affichée (monde) */
-    float cap;      /* direction du drone, en radians */
-    float sens;     /* robot : 1 = vers la gauche, -1 = vers la droite */
-    int connu;
-} t_suivi;
-static t_suivi suivis[NB_SUIVIS];
-
-static Vector2 centre_monde(t_position p)
-{
-    return point((p.col + 0.5f) * TC, (p.lig + 0.5f) * TC);
-}
-
-/* Fait avancer la position affichée vers la vraie case, à vitesse constante (comme un vrai
- * déplacement), et tourne l'engin dans la direction où il va. */
-static t_suivi *suivre(int qui, t_position case_reelle)
-{
-    t_suivi *s = &suivis[qui];
-    Vector2 cible = centre_monde(case_reelle);
-    float dt = GetFrameTime();
-    float dx = cible.x - s->p.x, dy = cible.y - s->p.y;
-    float distance = sqrtf(dx * dx + dy * dy);
-    float pas = 5.2f * TC * dt;   /* un peu plus de 5 cases par seconde : la vitesse des engins */
-    float k;
-
-    if (qui == SUIVI_TECH) {
-        pas = 3.5f * TC * dt;     /* le technicien marche moins vite (une case toutes les 0,3 s) */
-    }
-
-    /* première image, ou saut de plus de 3 cases (nouvelle partie, engin porté) : on y va directement */
-    if (!s->connu || distance > 3 * TC) {
-        s->p = cible;
-        s->connu = 1;
-        if (s->sens == 0.0f) {
-            s->sens = 1.0f;
-        }
-        return s;
-    }
-    if (distance > 1.2f * TC) {
-        pas = pas * 2.0f;   /* en retard de plus d'une case : il rattrape */
-    }
-    if (distance <= pas) {
-        s->p = cible;       /* arrivé sur sa case */
-        return s;
-    }
-    dx = dx / distance * pas;   /* on avance de "pas" dans la direction de la cible */
-    dy = dy / distance * pas;
-    s->p.x = s->p.x + dx;
-    s->p.y = s->p.y + dy;
-
-    /* on tourne doucement vers la direction du mouvement (angle en radians) */
-    {
-        float voulu = atan2f(dy, dx), diff = voulu - s->cap;
-        while (diff > PI) diff -= 2 * PI;    /* on prend le plus court chemin pour tourner */
-        while (diff < -PI) diff += 2 * PI;
-        k = dt * 12.0f;
-        if (k > 1.0f) {
-            k = 1.0f;
-        }
-        s->cap = s->cap + diff * k;
-    }
-    if (dx < -0.01f) {
-        s->sens = 1.0f;    /* il va vers la gauche */
-    } else if (dx > 0.01f) {
-        s->sens = -1.0f;   /* il va vers la droite */
-    }
-    return s;
 }
 
 static void drone_monde(Vector2 sol, Color couleur, float cap, int vole)
@@ -629,83 +546,58 @@ static void trier_dessins(int n)
     }
 }
 
-/* Zone de la carte dans la fenêtre virtuelle : toute la carte, à l'échelle 1 (une case = 32 unités),
- * sans zoom ni déplacement de la vue */
-static Rectangle zone_carte(void)
+void dessiner_vue_monde(const t_simulation *sim, t_position *survol)
 {
-    return rect(0, bandeau, LARGEUR_GRILLE, HAUTEUR_GRILLE);
-}
-
-int souris_vers_case_monde(int x, int y, t_position *p)
-{
-    Rectangle z = zone_carte();
-
-    if (x < z.x || y < z.y || x >= z.x + z.width || y >= z.y + z.height) {
-        return 0;
-    }
-    p->lig = (int) ((y - z.y) / TC);
-    p->col = (int) ((x - z.x) / TC);
-    return est_dans_grille(p->lig, p->col);
-}
-
-void dessiner_vue_monde(const t_simulation *sim, int souris_x, int souris_y)
-{
-    const t_engin *pilote = engin_suivi(sim);
-    Rectangle z = zone_carte();
-    Rectangle vue = rect(0, 0, NB_COLONNES * TC, NB_LIGNES * TC);   /* toute la carte est visible */
+    const t_engin *e = sim->engins;   /* e[DRONE], e[ROBOT], e[DRONE_RENFORT], e[ROBOT_RENFORT] */
+    const t_engin *pilote = &e[sim->engin_actif];
+    t_suivi *s[NB_ENGINS + 1] = {NULL};   /* positions affichées (NULL : pas sur la carte) */
     Camera2D cm;
-    t_suivi *sd, *sr, *st = NULL;
-    t_position survol;
-    int l0, l1, c0, c1, n = 0, i, l, c;
+    int n = 0, i, l, c;
 
     pollution_vue = (float) sim->pollution / POLLUTION_MAX;
     preparer_monde(sim);
-    sd = suivre(SUIVI_DRONE, sim->drone.pos);
-    sr = suivre(SUIVI_ROBOT, sim->robot.pos);
+    for (i = 0; i < NB_ENGINS; i++) {
+        if (e[i].en_service) {
+            s[i] = suivre(i, e[i].pos);
+        } else {
+            suivis[i].connu = 0;
+        }
+    }
     if (sim->technicien.etat != A_LA_MAISON) {
-        st = suivre(SUIVI_TECH, sim->technicien.pos);
+        s[SUIVI_TECH] = suivre(SUIVI_TECH, sim->technicien.pos);
     } else {
-        suivis[SUIVI_TECH].connu = 0;
+        suivis[SUIVI_TECH].connu = 0;   /* il est dans sa maison */
     }
 
-    /* caméra du monde = caméra de la fenêtre virtuelle, décalée sous le bandeau */
+    /* caméra du monde = caméra de la fenêtre virtuelle, décalée sous le bandeau ;
+     * on ne dessine que dans le rectangle de la carte (BeginScissorMode) */
     cm.target = point(0, 0);
-    cm.offset = point(camera.offset.x + z.x * camera.zoom, camera.offset.y + z.y * camera.zoom);
+    cm.offset = point(camera.offset.x, camera.offset.y + bandeau * camera.zoom);
     cm.rotation = 0.0f;
     cm.zoom = camera.zoom;
-
     EndMode2D();
-    BeginScissorMode((int) (camera.offset.x + z.x * camera.zoom), (int) (camera.offset.y + z.y * camera.zoom),
-                     (int) (z.width * camera.zoom + 1), (int) (z.height * camera.zoom + 1));
+    BeginScissorMode((int) camera.offset.x, (int) (camera.offset.y + bandeau * camera.zoom),
+                     (int) (LARGEUR_GRILLE * camera.zoom + 1), (int) (HAUTEUR_GRILLE * camera.zoom + 1));
     ClearBackground(rgb(14, 26, 18));
     BeginMode2D(cm);
 
-    /* le sol, puis l'eau qui bouge et les petites herbes */
+    /* le sol, puis l'eau qui bouge, les petites herbes et la pollution */
     DrawRectangleRec(rect(0, NB_LIGNES * TC, NB_COLONNES * TC, 6), rgb(28, 54, 36));
     DrawTexturePro(tex_sol, rect(0, 0, (float) tex_sol.width, (float) tex_sol.height),
                    rect(0, 0, NB_COLONNES * TC, NB_LIGNES * TC), point(0, 0), 0.0f, WHITE);
-    /* lignes et colonnes visibles à l'écran (avec 2 cases de marge), sans sortir de la grille */
-    l0 = (int) (vue.y / TC) - 2;
-    l1 = (int) ((vue.y + vue.height) / TC) + 2;
-    c0 = (int) (vue.x / TC) - 2;
-    c1 = (int) ((vue.x + vue.width) / TC) + 2;
-    if (l0 < 0) l0 = 0;
-    if (c0 < 0) c0 = 0;
-    if (l1 > NB_LIGNES - 1) l1 = NB_LIGNES - 1;
-    if (c1 > NB_COLONNES - 1) c1 = NB_COLONNES - 1;
-    vagues_monde(sim, l0, l1, c0, c1);
-    herbes_monde(sim, vue);
+    vagues_monde(sim);
+    herbes_monde(sim);
     eau_polluee();
     voile_pollution(sim, rect(0, 0, NB_COLONNES * TC, NB_LIGNES * TC));
 
-    /* case survolée : la vraie case du moteur */
-    if (souris_vers_case_monde(souris_x, souris_y, &survol)) {
-        int ok = case_franchissable(sim, survol.lig, survol.col);
-        DrawRectangleLinesEx(rect(survol.col * TC + 1, survol.lig * TC + 1, TC - 2, TC - 2), 1.5f,
+    /* case survolée : cadre blanc, ou rouge si l'engin ne peut pas y aller */
+    if (survol != NULL) {
+        int ok = case_franchissable(sim, survol->lig, survol->col);
+        DrawRectangleLinesEx(rect(survol->col * TC + 1, survol->lig * TC + 1, TC - 2, TC - 2), 1.5f,
                              couleur_si(ok, Fade(WHITE, 0.85f), C_BAT_FAIBLE));
     }
 
-    /* trajet prévu */
+    /* trajet prévu : un point par case, et un anneau sur la destination */
     if (pilote->a_destination) {
         t_position p = pilote->pos, suivant;
         Color couleur = couleur_si(sim->engin_actif == DRONE, C_DRONE, C_ROBOT);
@@ -713,24 +605,21 @@ void dessiner_vue_monde(const t_simulation *sim, int souris_x, int souris_y)
         int pas;
         for (pas = 0; pas < NB_LIGNES * NB_COLONNES; pas++) {
             suivant = prochain_pas(sim, p, pilote->destination, 0);
-            if (suivant.lig == p.lig && suivant.col == p.col) break;
+            if (meme_position(suivant, p)) break;
             p = suivant;
-            DrawCircleV(centre_monde(p), 2.6f, Fade(WHITE, 0.85f));
-            DrawCircleV(centre_monde(p), 1.7f, couleur);
+            DrawCircleV(centre_case(p), 2.6f, Fade(WHITE, 0.85f));
+            DrawCircleV(centre_case(p), 1.7f, couleur);
         }
-        d = centre_monde(pilote->destination);
+        d = centre_case(pilote->destination);
         DrawRing(d, 7.0f + 1.5f * sinf(temps() * 4), 9.0f + 1.5f * sinf(temps() * 4), 0, 360, 32, couleur);
     }
 
     /* tout ce qui a du relief, trié de haut en bas */
     for (i = 0; i < nb_decor; i++) {
-        if (decor[i].x > vue.x - 2 * TC && decor[i].x < vue.x + vue.width + 2 * TC
-            && decor[i].y > vue.y - TC && decor[i].y < vue.y + vue.height + 2 * TC) {
-            ajouter_dessin(&n, decor[i].y, O_DECOR, i, 0);
-        }
+        ajouter_dessin(&n, decor[i].y, O_DECOR, i, 0);
     }
-    for (l = l0; l <= l1; l++) {
-        for (c = c0; c <= c1; c++) {
+    for (l = 0; l < NB_LIGNES; l++) {
+        for (c = 0; c < NB_COLONNES; c++) {
             t_case t = sim->grille[l][c];
             if (t == STATION) ajouter_dessin(&n, l * TC + 4, O_BATIMENT, l, c);
             else if (t == MAISON || est_centre(t)) ajouter_dessin(&n, (l + 1) * TC - 2, O_BATIMENT, l, c);
@@ -741,8 +630,11 @@ void dessiner_vue_monde(const t_simulation *sim, int souris_x, int souris_y)
             ajouter_dessin(&n, (sim->dechets[i].pos.lig + 0.5f) * TC + 5, O_DECHET, i, 0);
         }
     }
-    if (sim->robot.etat != TRANSPORTE) ajouter_dessin(&n, sr->p.y + 9, O_ROBOT, 0, 0);
-    if (st != NULL) ajouter_dessin(&n, st->p.y + 7, O_TECHNICIEN, 0, 0);
+    if (e[ROBOT].etat != TRANSPORTE) ajouter_dessin(&n, s[ROBOT]->p.y + 9, O_ROBOT, ROBOT, 0);
+    if (s[ROBOT_RENFORT] != NULL && e[ROBOT_RENFORT].etat != TRANSPORTE) {
+        ajouter_dessin(&n, s[ROBOT_RENFORT]->p.y + 9, O_ROBOT, ROBOT_RENFORT, 0);
+    }
+    if (s[SUIVI_TECH] != NULL) ajouter_dessin(&n, s[SUIVI_TECH]->p.y + 7, O_TECHNICIEN, 0, 0);
     trier_dessins(n);
 
     for (i = 0; i < n; i++) {
@@ -757,7 +649,7 @@ void dessiner_vue_monde(const t_simulation *sim, int souris_x, int souris_y)
                 break;
             case O_DECHET: {
                 const t_dechet *w = &sim->dechets[d->a];
-                Vector2 p = centre_monde(w->pos);
+                Vector2 p = centre_case(w->pos);
                 float t = temps() + (float) (w->pos.lig * 3 + w->pos.col);
                 tache_pollution(w, p, 1.0f);
                 fumee_pollution(w, p, 1.0f);
@@ -767,33 +659,40 @@ void dessiner_vue_monde(const t_simulation *sim, int souris_x, int souris_y)
                 icone_dechet(p, w->type, 1.0f);
                 break;
             }
-            case O_ROBOT: {
-                Color coul = couleur_si(sim->robot.etat == EN_PANNE, C_EN_PANNE, C_ROBOT);
-                ombre_douce(sr->p.x + 4, sr->p.y + 9, 13, 4.5f);
-                dessiner_etat(&sim->robot, sr->p, 0);
-                if (sim->engin_actif == ROBOT && sim->robot.etat == OPERATIONNEL) coins_selection(sr->p);
-                icone_robot_sens(sr->p, coul, 1.0f, sim->robot.charge, sr->sens);
+            case O_ROBOT: {   /* a = ROBOT ou ROBOT_RENFORT */
+                const t_engin *r = &e[d->a];
+                Vector2 p = s[d->a]->p;
+                Color coul = couleur_si(r->etat == EN_PANNE, C_EN_PANNE, couleur_si(d->a == ROBOT, C_ROBOT, C_ROBOT_RENFORT));
+                ombre_douce(p.x + 4, p.y + 9, 13, 4.5f);
+                dessiner_etat(r, p, 0);
+                if (r == pilote && r->etat == OPERATIONNEL) coins_selection(p);
+                icone_robot(p, coul, 1.0f, r->charge, s[d->a]->sens);
                 break;
             }
-            case O_TECHNICIEN:
-                ombre_douce(st->p.x + 3, st->p.y + 12, 6, 2.5f);
-                if (sim->technicien.etat == RAMENE) {
-                    Vector2 e = {st->p.x, st->p.y - 18};
-                    if (sim->technicien.cible == DRONE) drone_monde(point(e.x, e.y + 4), C_EN_PANNE, 0, 0);
-                    else icone_robot(e, C_EN_PANNE, 0.75f, sim->robot.charge);
+            case O_TECHNICIEN: {
+                Vector2 p = s[SUIVI_TECH]->p;
+                ombre_douce(p.x + 3, p.y + 12, 6, 2.5f);
+                if (sim->technicien.etat == RAMENE) {   /* il porte l'engin en panne au-dessus de sa tête */
+                    const t_engin *porte = &e[sim->technicien.cible];
+                    if (est_un_drone(porte)) drone_monde(point(p.x, p.y - 14), C_EN_PANNE, 0, 0);
+                    else icone_robot(point(p.x, p.y - 18), C_EN_PANNE, 0.75f, porte->charge, 1.0f);
                 }
-                icone_technicien(st->p, 1.0f, 1);
+                icone_technicien(p, 1.0f, 1);
                 break;
+            }
         }
     }
 
-    /* le drone vole au-dessus de tout */
-    if (sim->drone.etat != TRANSPORTE) {
-        dessiner_etat(&sim->drone, sd->p, 0);
-        if (sim->engin_actif == DRONE && sim->drone.etat == OPERATIONNEL) {
-            coins_selection(point(sd->p.x, sd->p.y - 12));   /* autour du drone, qui vole */
+    /* les drones volent au-dessus de tout (le renfort d'abord, puis celui du joueur) */
+    for (i = DRONE_RENFORT; i >= DRONE; i = i - 2) {
+        if (s[i] != NULL && e[i].etat != TRANSPORTE) {
+            dessiner_etat(&e[i], s[i]->p, 0);
+            if (&e[i] == pilote && e[i].etat == OPERATIONNEL) {
+                coins_selection(point(s[i]->p.x, s[i]->p.y - 12));   /* autour du drone, qui vole */
+            }
+            drone_monde(s[i]->p, couleur_si(e[i].etat == EN_PANNE, C_EN_PANNE, couleur_si(i == DRONE, C_DRONE, C_DRONE_RENFORT)),
+                        s[i]->cap, e[i].etat == OPERATIONNEL);
         }
-        drone_monde(sd->p, couleur_si(sim->drone.etat == EN_PANNE, C_EN_PANNE, C_DRONE), sd->cap, sim->drone.etat == OPERATIONNEL);
     }
 
     EndMode2D();

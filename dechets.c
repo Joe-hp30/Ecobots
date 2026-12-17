@@ -14,37 +14,22 @@ static const char *NOM_TYPE[NB_TYPES_DECHETS] = {"plastique", "verre", "metal"};
 
 const char *nom_type_dechet(t_type_dechet type)
 {
-    if (type < 0 || type >= NB_TYPES_DECHETS) {
-        return "?";
-    }
     return NOM_TYPE[type];
 }
 
 /* ---------- Où sont les déchets ? ---------- */
 
-/* Indice du déchet actif situé en (lig, col), ou -1 s'il n'y en a pas */
+/* Indice du déchet encore au sol en (lig, col), ou -1 s'il n'y en a pas */
 int indice_dechet_en(const t_simulation *sim, int lig, int col)
 {
     int i;
 
-    if (sim == NULL) {
-        return -1;
-    }
     for (i = 0; i < sim->nb_dechets; i++) {
-        if (sim->dechets[i].actif
-            && sim->dechets[i].pos.lig == lig
-            && sim->dechets[i].pos.col == col) {
+        if (sim->dechets[i].actif && sim->dechets[i].pos.lig == lig && sim->dechets[i].pos.col == col) {
             return i;
         }
     }
     return -1;
-}
-
-/* 1 s'il y a en (lig, col) un déchet actif ET détecté (donc visible à l'écran) */
-int dechet_visible_en(const t_simulation *sim, int lig, int col)
-{
-    int i = indice_dechet_en(sim, lig, col);
-    return i != -1 && sim->dechets[i].detecte;
 }
 
 /* Nombre de déchets encore au sol (détectés ou non) */
@@ -52,9 +37,6 @@ int nb_dechets_au_sol(const t_simulation *sim)
 {
     int i, n = 0;
 
-    if (sim == NULL) {
-        return 0;
-    }
     for (i = 0; i < sim->nb_dechets; i++) {
         if (sim->dechets[i].actif) {
             n++;
@@ -68,9 +50,6 @@ int nb_dechets_en_attente_type(const t_simulation *sim, t_type_dechet type)
 {
     int i, n = 0;
 
-    if (sim == NULL) {
-        return 0;
-    }
     for (i = 0; i < sim->nb_dechets; i++) {
         if (sim->dechets[i].actif && sim->dechets[i].detecte && sim->dechets[i].type == type) {
             n++;
@@ -81,21 +60,17 @@ int nb_dechets_en_attente_type(const t_simulation *sim, t_type_dechet type)
 
 /* ---------- Drone : détection ---------- */
 
-/* Scanne la case du drone et ses 8 voisines. Renvoie le nombre de NOUVEAUX déchets détectés. */
-int detecter_dechets(t_simulation *sim)
+/* Scanne la case d'un drone (celui du joueur ou celui de renfort) et ses 8 voisines.
+ * Renvoie le nombre de NOUVEAUX déchets détectés. */
+int detecter_dechets(t_simulation *sim, const t_engin *drone)
 {
-    int dl, dc, i;
-    int nouveaux = 0;
-
-    if (sim == NULL) {
-        return 0;
-    }
+    char texte[TAILLE_MESSAGE];
+    int dl, dc, i, nouveaux = 0;
 
     for (dl = -1; dl <= 1; dl++) {
         for (dc = -1; dc <= 1; dc++) {
-            int lig = sim->drone.pos.lig + dl;
-            int col = sim->drone.pos.col + dc;
-
+            int lig = drone->pos.lig + dl;
+            int col = drone->pos.col + dc;
             if (!est_dans_grille(lig, col)) {
                 continue;   /* le drone longe un bord : cette voisine n'existe pas */
             }
@@ -108,11 +83,9 @@ int detecter_dechets(t_simulation *sim)
             }
         }
     }
-
     if (nouveaux > 0) {
-        char texte[TAILLE_MESSAGE];
         snprintf(texte, sizeof(texte), "%d dechet(s) detecte(s) autour de (%d, %d) !",
-                 nouveaux, sim->drone.pos.lig, sim->drone.pos.col);
+                 nouveaux, drone->pos.lig, drone->pos.col);
         ecrire_message(sim, texte);
         signaler(sim, EVT_DETECTION);
     }
@@ -121,62 +94,50 @@ int detecter_dechets(t_simulation *sim)
 
 /* ---------- Robot : ramassage et tri ---------- */
 
-/* Le robot ramasse le déchet détecté sur sa case, s'il lui reste de la place. Renvoie 1 si ramassage. */
-int ramasser_dechet(t_simulation *sim)
+/* Un robot ramasse le déchet détecté sur sa case, s'il lui reste de la place. Renvoie 1 si ramassage. */
+int ramasser_dechet(t_simulation *sim, t_engin *robot)
 {
     char texte[TAILLE_MESSAGE];
-    int i;
+    int i = indice_dechet_en(sim, robot->pos.lig, robot->pos.col);
 
-    if (sim == NULL) {
-        return 0;
-    }
-
-    i = indice_dechet_en(sim, sim->robot.pos.lig, sim->robot.pos.col);
     if (i == -1 || !sim->dechets[i].detecte) {
-        return 0;   /* pas de déchet, ou déchet pas encore repéré par le drone */
+        return 0;   /* pas de déchet, ou déchet pas encore repéré par un drone */
     }
-    if (charge_totale(&sim->robot) >= CAPACITE_ROBOT) {
+    if (charge_totale(robot) >= CAPACITE_ROBOT) {
         ecrire_message(sim, "Robot plein : videz-le dans les centres de tri.");
         signaler(sim, EVT_ROBOT_PLEIN);
         return 0;
     }
-
     sim->dechets[i].actif = 0;
-    sim->robot.charge[sim->dechets[i].type]++;
-    snprintf(texte, sizeof(texte), "Dechet (%s) ramasse : %d/%d dans le robot.",
-             NOM_TYPE[sim->dechets[i].type], charge_totale(&sim->robot), CAPACITE_ROBOT);
+    robot->charge[sim->dechets[i].type]++;
+    snprintf(texte, sizeof(texte), "Dechet (%s) ramasse : %d/%d dans le %s.",
+             NOM_TYPE[sim->dechets[i].type], charge_totale(robot), CAPACITE_ROBOT, nom_engin(robot));
     ecrire_message(sim, texte);
     signaler(sim, EVT_RAMASSAGE);
     return 1;
 }
 
-/* Sur un centre de tri, le robot dépose les déchets du type accepté par ce centre.
+/* Sur un centre de tri, un robot dépose les déchets du type accepté par ce centre.
  * Renvoie le nombre de déchets déposés. */
-int deposer_dechets(t_simulation *sim)
+int deposer_dechets(t_simulation *sim, t_engin *robot)
 {
     char texte[TAILLE_MESSAGE];
-    t_case terrain;
+    t_case terrain = sim->grille[robot->pos.lig][robot->pos.col];
     t_type_dechet type;
     int nb;
 
-    if (sim == NULL || charge_totale(&sim->robot) == 0) {
+    if (charge_totale(robot) == 0 || !est_centre(terrain)) {
         return 0;
     }
-    terrain = sim->grille[sim->robot.pos.lig][sim->robot.pos.col];
-    if (!est_centre(terrain)) {
-        return 0;
-    }
-
     type = type_du_centre(terrain);
-    nb = sim->robot.charge[type];
+    nb = robot->charge[type];
     if (nb == 0) {
         snprintf(texte, sizeof(texte), "Ce centre ne trie que le %s : rien a deposer ici.", NOM_TYPE[type]);
         ecrire_message(sim, texte);
         signaler(sim, EVT_MAUVAIS_CENTRE);
         return 0;
     }
-
-    sim->robot.charge[type] = 0;
+    robot->charge[type] = 0;
     sim->stats.nb_collectes[type] += nb;
     snprintf(texte, sizeof(texte), "%d dechet(s) de %s depose(s) au centre de tri.", nb, NOM_TYPE[type]);
     ecrire_message(sim, texte);
@@ -186,25 +147,20 @@ int deposer_dechets(t_simulation *sim)
 
 /* ---------- Apparition des déchets ---------- */
 
-/* Ajoute un déchet non détecté en (lig, col) si la case le permet. Renvoie 1 si ajouté.
- * Utilisée par l'apparition aléatoire et par les tests. */
+/* Ajoute un déchet non détecté en (lig, col) si la case est libre, sans déchet ni engin.
+ * Renvoie 1 si ajouté. Utilisée par l'apparition aléatoire et par les tests. */
 int ajouter_dechet(t_simulation *sim, int lig, int col, t_type_dechet type)
 {
     int i, place = -1;
-    t_position p;
 
-    if (sim == NULL || !est_dans_grille(lig, col) || type < 0 || type >= NB_TYPES_DECHETS) {
+    if (!est_dans_grille(lig, col) || sim->grille[lig][col] != LIBRE || indice_dechet_en(sim, lig, col) != -1) {
         return 0;
     }
-    if (sim->grille[lig][col] != LIBRE || indice_dechet_en(sim, lig, col) != -1) {
-        return 0;   /* seulement sur une case libre, sans autre déchet */
+    for (i = 0; i < NB_ENGINS; i++) {
+        if (sim->engins[i].en_service && sim->engins[i].pos.lig == lig && sim->engins[i].pos.col == col) {
+            return 0;   /* pas sous un engin */
+        }
     }
-    p.lig = lig;
-    p.col = col;
-    if (meme_position(sim->drone.pos, p) || meme_position(sim->robot.pos, p)) {
-        return 0;   /* pas sous un engin */
-    }
-
     /* On réutilise d'abord la place d'un déchet déjà ramassé... */
     for (i = 0; i < sim->nb_dechets && place == -1; i++) {
         if (!sim->dechets[i].actif) {
@@ -219,8 +175,8 @@ int ajouter_dechet(t_simulation *sim, int lig, int col, t_type_dechet type)
         place = sim->nb_dechets;
         sim->nb_dechets++;
     }
-
-    sim->dechets[place].pos = p;
+    sim->dechets[place].pos.lig = lig;
+    sim->dechets[place].pos.col = col;
     sim->dechets[place].type = type;
     sim->dechets[place].detecte = 0;
     sim->dechets[place].actif = 1;
@@ -232,33 +188,29 @@ int ajouter_dechet(t_simulation *sim, int lig, int col, t_type_dechet type)
 
 /* Délai moyen (en ticks) avant le prochain déchet, selon le nombre de déchets déjà au sol :
  * 10 s quand la réserve est propre, puis 1 s de plus par déchet au sol (15 s avec 5 déchets).
- * Les déchets arrivent donc à un rythme régulier, du début à la fin de la partie, sans
- * s'accumuler sans fin quand personne ne ramasse. */
+ * Les déchets arrivent donc à un rythme régulier, sans s'accumuler sans fin. */
 int delai_apparition(int au_sol)
 {
     return DELAI_APPARITION + au_sol * DELAI_PAR_DECHET;
 }
 
-/* 1 si un déchet est déjà au sol à moins de ECART_ENTRE_DECHETS cases (8 directions) */
+/* 1 si un déchet est déjà au sol à ECART_ENTRE_DECHETS cases ou moins (8 directions) */
 static int dechet_proche(const t_simulation *sim, int lig, int col)
 {
-    int i, dl, dc;
+    int i;
 
     for (i = 0; i < sim->nb_dechets; i++) {
-        if (sim->dechets[i].actif) {
-            dl = abs(sim->dechets[i].pos.lig - lig);
-            dc = abs(sim->dechets[i].pos.col - col);
-            if (dl <= ECART_ENTRE_DECHETS && dc <= ECART_ENTRE_DECHETS) {
-                return 1;
-            }
+        if (sim->dechets[i].actif && abs(sim->dechets[i].pos.lig - lig) <= ECART_ENTRE_DECHETS
+            && abs(sim->dechets[i].pos.col - col) <= ECART_ENTRE_DECHETS) {
+            return 1;
         }
     }
     return 0;
 }
 
 /* Pose un déchet de type aléatoire sur une case libre, plutôt loin des autres déchets pour qu'ils
- * soient bien répartis dans la réserve. Au plus MAX_ESSAIS_CASE tirages ; si on ne trouve pas
- * de case isolée, la moitié des essais acceptent n'importe quelle case libre. */
+ * soient bien répartis. Au plus MAX_ESSAIS_CASE tirages ; la 1re moitié des essais refuse les
+ * cases proches d'un autre déchet, la 2e moitié accepte n'importe quelle case libre. */
 static int poser_dechet_au_hasard(t_simulation *sim)
 {
     int essai, lig, col;
@@ -288,27 +240,22 @@ void placer_dechets_depart(t_simulation *sim)
 }
 
 /* À chaque tick : le compte à rebours avance ; à zéro, un déchet apparaît (s'il n'y en a pas déjà
- * MAX_DECHETS_AU_SOL) et un nouveau délai est tiré, entre 75 % et 125 % du délai moyen.
- * Renvoie 1 si un déchet est apparu. */
-int faire_apparaitre_dechet(t_simulation *sim)
+ * MAX_DECHETS_AU_SOL) et un nouveau délai est tiré, entre 75 % et 125 % du délai moyen. */
+void faire_apparaitre_dechet(t_simulation *sim)
 {
-    int au_sol, moyen, apparu = 0;
+    int au_sol, moyen;
 
-    if (sim == NULL) {
-        return 0;
-    }
     if (sim->prochaine_apparition > 0) {
         sim->prochaine_apparition--;
-        return 0;
+        return;
     }
     au_sol = nb_dechets_au_sol(sim);
     if (au_sol >= MAX_DECHETS_AU_SOL) {
-        return 0;   /* réserve pleine : on attendra qu'un déchet soit ramassé */
+        return;   /* réserve pleine : on attendra qu'un déchet soit ramassé */
     }
-    apparu = poser_dechet_au_hasard(sim);
-    moyen = delai_apparition(au_sol + apparu);
+    au_sol += poser_dechet_au_hasard(sim);
+    moyen = delai_apparition(au_sol);
     sim->prochaine_apparition = moyen * 3 / 4 + rand() % (moyen / 2 + 1);
-    return apparu;
 }
 
 /* ---------- Pollution ---------- */
@@ -318,9 +265,6 @@ int nb_dechets_qui_polluent(const t_simulation *sim)
 {
     int i, n = 0;
 
-    if (sim == NULL) {
-        return 0;
-    }
     for (i = 0; i < sim->nb_dechets; i++) {
         if (sim->dechets[i].actif && sim->dechets[i].age >= DELAI_POLLUTION) {
             n++;
@@ -331,30 +275,12 @@ int nb_dechets_qui_polluent(const t_simulation *sim)
 
 int pollution_pourcent(const t_simulation *sim)
 {
-    if (sim == NULL) {
-        return 0;
-    }
     return sim->pollution * 100 / POLLUTION_MAX;
 }
 
 int pollution_definitive_pourcent(const t_simulation *sim)
 {
-    if (sim == NULL) {
-        return 0;
-    }
     return sim->pollution_definitive * 100 / POLLUTION_MAX;
-}
-
-/* Pollution "visée" : la part définitive, plus 10 % par déchet resté au sol plus de 30 s
- * (au plus 100 %). Elle ne descend jamais sous la part définitive. */
-int pollution_visee(const t_simulation *sim)
-{
-    int cible = sim->pollution_definitive + nb_dechets_qui_polluent(sim) * POLLUTION_PAR_DECHET;
-
-    if (cible > POLLUTION_MAX) {
-        cible = POLLUTION_MAX;
-    }
-    return cible;
 }
 
 /* Un déchet resté au sol plus de 2 minutes abîme la réserve pour de bon : +5 % de pollution
@@ -381,17 +307,14 @@ static void verifier_pollution_definitive(t_simulation *sim)
     }
 }
 
-/* À chaque tick : les déchets vieillissent ; la pollution monte peu à peu vers la pollution visée
- * (0,1 % tous les 3 ticks, soit 10 % en 30 s) et redescend plus vite quand on ramasse
+/* À chaque tick : les déchets vieillissent, puis la pollution se rapproche de la pollution "visée" :
+ * la part définitive + 10 % par déchet resté au sol plus de 30 s (au plus 100 %).
+ * Elle monte de 0,1 % tous les 3 ticks (10 % en 30 s) et redescend plus vite quand on ramasse
  * (10 % en 20 s), mais jamais sous la part définitive. Un message prévient à 50 % et à 80 %. */
 void mettre_a_jour_pollution(t_simulation *sim)
 {
-    int i, avant, apres, cible;
+    int i, avant = pollution_pourcent(sim), apres, visee;
 
-    if (sim == NULL) {
-        return;
-    }
-    avant = pollution_pourcent(sim);
     for (i = 0; i < sim->nb_dechets; i++) {
         if (sim->dechets[i].actif) {
             sim->dechets[i].age++;
@@ -399,11 +322,14 @@ void mettre_a_jour_pollution(t_simulation *sim)
     }
     verifier_pollution_definitive(sim);
 
-    cible = pollution_visee(sim);
-    if (sim->pollution < cible && sim->stats.nb_ticks % TICKS_MONTEE == 0) {
+    visee = sim->pollution_definitive + nb_dechets_qui_polluent(sim) * POLLUTION_PAR_DECHET;
+    if (visee > POLLUTION_MAX) {
+        visee = POLLUTION_MAX;
+    }
+    if (sim->pollution < visee && sim->stats.nb_ticks % TICKS_MONTEE == 0) {
         sim->pollution++;
     }
-    if (sim->pollution > cible && sim->stats.nb_ticks % TICKS_DESCENTE == 0) {
+    if (sim->pollution > visee && sim->stats.nb_ticks % TICKS_DESCENTE == 0) {
         sim->pollution--;
     }
     if (sim->pollution > sim->pollution_max) {

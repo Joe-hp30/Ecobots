@@ -102,6 +102,8 @@ void afficher_regles(void)
     printf("  Sur une station (+), un engin remonte a 100 %% : %d secondes s'il est vide,\n"
            "  moins s'il lui reste de la batterie (a 50 %% : moitie moins).\n",
            DUREE_RECHARGE / TICKS_PAR_SECONDE);
+    printf("- Mode auto (A) : si la pollution depasse %d %%, un 2e drone (d) et un 2e robot (r) viennent\n"
+           "  aider ; ils rentrent au garage quand elle redescend.\n", SEUIL_RENFORTS);
     printf("- Batterie vide = panne. Le technicien (@) sort de sa maison (H), va chercher l'engin,\n");
     printf("  le porte jusqu'a la station la plus proche, puis rentre chez lui.\n");
     printf("- Pollution : un dechet au sol depuis %d s pollue (10 %% chacun). S'il y reste %d minutes,\n",
@@ -127,18 +129,9 @@ void preparer_ecran_simulation(void)
 
 int ecran_vers_case(int x, int y, t_position *p)
 {
-    if (p == NULL || !est_dans_grille(y, x / LARGEUR_CASE)) {
-        return 0;
-    }
     p->lig = y;
     p->col = x / LARGEUR_CASE;
-    return 1;
-}
-
-/* 1 si la position p est la case (lig, col) */
-static int est_ici(t_position p, int lig, int col)
-{
-    return p.lig == lig && p.col == col;
+    return est_dans_grille(p->lig, p->col);
 }
 
 /* Couleur d'un engin selon son état : sa couleur normale, vert en recharge, rouge en panne */
@@ -157,29 +150,30 @@ static const char *couleur_engin(const t_engin *engin, const char *couleur_norma
 static void afficher_case(const t_simulation *sim, int lig, int col)
 {
     const t_technicien *tech = &sim->technicien;
-    const t_engin *pilote;
+    const t_engin *e = sim->engins;   /* e[DRONE], e[ROBOT], e[DRONE_RENFORT], e[ROBOT_RENFORT] */
+    const t_engin *pilote = &e[sim->engin_actif];
+    t_position ici;
     t_case terrain = sim->grille[lig][col];
     int i = indice_dechet_en(sim, lig, col);   /* -1 s'il n'y a pas de déchet ici */
     int dechet_visible = (i != -1 && sim->dechets[i].detecte);
 
-    if (sim->engin_actif == DRONE) {
-        pilote = &sim->drone;
-    } else {
-        pilote = &sim->robot;
-    }
-
-    if (tech->etat != A_LA_MAISON && est_ici(tech->pos, lig, col)) {
+    ici.lig = lig;
+    ici.col = col;
+    if (tech->etat != A_LA_MAISON && meme_position(tech->pos, ici)) {
         if (tech->etat == RAMENE) {
             symbole(C_PANNE, '@');
         } else {
             symbole(C_TECH, '@');
         }
-    } else if (est_ici(sim->drone.pos, lig, col)
-               && (!est_ici(sim->robot.pos, lig, col) || sim->engin_actif == DRONE)) {
-        symbole(couleur_engin(&sim->drone, C_DRONE), 'D');
-    } else if (est_ici(sim->robot.pos, lig, col)) {
-        symbole(couleur_engin(&sim->robot, C_ROBOT), 'R');
-    } else if (pilote->a_destination && est_ici(pilote->destination, lig, col)) {
+    } else if (meme_position(e[DRONE].pos, ici) && (!meme_position(e[ROBOT].pos, ici) || sim->engin_actif == DRONE)) {
+        symbole(couleur_engin(&e[DRONE], C_DRONE), 'D');
+    } else if (meme_position(e[ROBOT].pos, ici)) {
+        symbole(couleur_engin(&e[ROBOT], C_ROBOT), 'R');
+    } else if (e[DRONE_RENFORT].en_service && meme_position(e[DRONE_RENFORT].pos, ici)) {
+        symbole(couleur_engin(&e[DRONE_RENFORT], C_DRONE), 'd');   /* renforts : en minuscules */
+    } else if (e[ROBOT_RENFORT].en_service && meme_position(e[ROBOT_RENFORT].pos, ici)) {
+        symbole(couleur_engin(&e[ROBOT_RENFORT], C_ROBOT), 'r');
+    } else if (pilote->a_destination && meme_position(pilote->destination, ici)) {
         symbole(C_DESTINATION, 'x');
     } else if (dechet_visible) {
         symbole(C_DECHET[sim->dechets[i].type], LETTRE_DECHET[sim->dechets[i].type]);
@@ -209,11 +203,7 @@ static void afficher_jauge(int batterie)
         changer_couleur(C_STATION);
     }
     for (i = 0; i < 10; i++) {
-        if (i < pleins) {
-            printf("|");
-        } else {
-            printf(" ");
-        }
+        printf("%c", i < pleins ? '|' : ' ');
     }
     printf("%s] %3d %%", DEFAUT, batterie);
 }
@@ -241,11 +231,7 @@ static void afficher_etat_engin(const t_engin *engin)
 static void afficher_etat_technicien(const t_simulation *sim)
 {
     const t_technicien *tech = &sim->technicien;
-    const char *engin = "robot";
-
-    if (tech->cible == DRONE) {
-        engin = "drone";
-    }
+    const char *engin = nom_engin(&sim->engins[tech->cible]);
 
     switch (tech->etat) {
         case A_LA_MAISON:
@@ -273,27 +259,33 @@ static void afficher_ligne_type(const t_simulation *sim, t_type_dechet t)
 /* Affiche la ligne numéro "ligne" du panneau d'infos, à droite de la grille */
 static void afficher_ligne_panneau(const t_simulation *sim, int ligne)
 {
+    const t_engin *e = sim->engins;
     int secondes = sim->stats.nb_ticks / TICKS_PAR_SECONDE;
 
     printf("  ");
     switch (ligne) {
         case 0:
-            printf("Temps %02d:%02d    Pilote : ", secondes / 60, secondes % 60);
-            if (sim->engin_actif == DRONE) {
-                printf("DRONE");
+            printf("Temps %02d:%02d    Pilote : %s", secondes / 60, secondes % 60,
+                   sim->engin_actif == DRONE ? "DRONE" : "ROBOT");
+            break;
+        case 2:  printf("Drone  "); afficher_etat_engin(&e[DRONE]); break;
+        case 3:  printf("Robot  "); afficher_etat_engin(&e[ROBOT]); break;
+        case 4:  printf("Technicien : "); afficher_etat_technicien(sim); break;
+        case 5:
+            if (nb_renforts_en_service(sim) > 0) {
+                printf("Renforts : d %d %%  r %d %% (%d/%d)%s", e[DRONE_RENFORT].batterie,
+                       e[ROBOT_RENFORT].batterie, charge_totale(&e[ROBOT_RENFORT]), CAPACITE_ROBOT,
+                       sim->renforts_appeles ? "" : " (rentrent)");
             } else {
-                printf("ROBOT");
+                printf("Renforts : au garage (mode auto, pollution > %d %%)", SEUIL_RENFORTS);
             }
             break;
-        case 2:  printf("Drone  "); afficher_etat_engin(&sim->drone); break;
-        case 3:  printf("Robot  "); afficher_etat_engin(&sim->robot); break;
-        case 4:  printf("Technicien : "); afficher_etat_technicien(sim); break;
         case 6:
             printf("Robot porte : %sp%s %d  %sv%s %d  %sm%s %d   (%d/%d)",
-                   C_DECHET[PLASTIQUE], DEFAUT, sim->robot.charge[PLASTIQUE],
-                   C_DECHET[VERRE], DEFAUT, sim->robot.charge[VERRE],
-                   C_DECHET[METAL], DEFAUT, sim->robot.charge[METAL],
-                   charge_totale(&sim->robot), CAPACITE_ROBOT);
+                   C_DECHET[PLASTIQUE], DEFAUT, e[ROBOT].charge[PLASTIQUE],
+                   C_DECHET[VERRE], DEFAUT, e[ROBOT].charge[VERRE],
+                   C_DECHET[METAL], DEFAUT, e[ROBOT].charge[METAL],
+                   charge_totale(&e[ROBOT]), CAPACITE_ROBOT);
             break;
         case 8:  printf("             detectes  tries  au sol"); break;
         case 9:  afficher_ligne_type(sim, PLASTIQUE); break;
@@ -331,10 +323,6 @@ void afficher_simulation(const t_simulation *sim)
 {
     int lig, col;
 
-    if (sim == NULL) {
-        return;
-    }
-
     printf("\033[H");   /* curseur en haut à gauche : on dessine par-dessus l'image précédente */
     for (lig = 0; lig < NB_LIGNES; lig++) {
         for (col = 0; col < NB_COLONNES; col++) {
@@ -350,12 +338,7 @@ void afficher_simulation(const t_simulation *sim)
 
 void afficher_bilan(const t_simulation *sim)
 {
-    int t, secondes;
-
-    if (sim == NULL) {
-        return;
-    }
-    secondes = sim->stats.nb_ticks / TICKS_PAR_SECONDE;
+    int t, secondes = sim->stats.nb_ticks / TICKS_PAR_SECONDE;
 
     effacer_ecran();
     printf("=========== BILAN DE LA SIMULATION ===========\n\n");
@@ -368,7 +351,7 @@ void afficher_bilan(const t_simulation *sim)
     }
     printf("\n  Recharges                : %d\n", sim->stats.nb_recharges);
     printf("  Pannes de batterie       : %d\n", sim->stats.nb_pannes);
-    printf("  Dechets dans le robot    : %d\n", charge_totale(&sim->robot));
+    printf("  Dechets dans le robot    : %d\n", charge_totale(&sim->engins[ROBOT]));
     printf("  Pollution finale / max   : %d %% / %d %%\n", pollution_pourcent(sim),
            sim->pollution_max * 100 / POLLUTION_MAX);
     printf("  Dechets oublies (2 min)  : %d, soit %d %% de pollution definitive\n\n",
