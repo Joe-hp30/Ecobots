@@ -102,8 +102,8 @@ void afficher_regles(void)
     printf("  Sur une station (+), un engin remonte a 100 %% : %d secondes s'il est vide,\n"
            "  moins s'il lui reste de la batterie (a 50 %% : moitie moins).\n",
            DUREE_RECHARGE / TICKS_PAR_SECONDE);
-    printf("- Mode auto (A) : si la pollution depasse %d %%, un 2e drone (d) et un 2e robot (r) viennent\n"
-           "  aider ; ils rentrent au garage quand elle redescend.\n", SEUIL_RENFORTS);
+    printf("- 2 drones (D, d) et 2 robots (R, r) : Tab passe au suivant. Mode auto (A) : ils se\n"
+           "  pilotent seuls ; les drones se partagent la reserve, les robots visent des dechets differents.\n");
     printf("- Batterie vide = panne. Le technicien (@) sort de sa maison (H), va chercher l'engin,\n");
     printf("  le porte jusqu'a la station la plus proche, puis rentre chez lui.\n");
     printf("- Pollution : un dechet au sol depuis %d s pollue (10 %% chacun). S'il y reste %d minutes,\n",
@@ -146,11 +146,36 @@ static const char *couleur_engin(const t_engin *engin, const char *couleur_norma
     return C_PANNE;
 }
 
+/* Lettre de chaque engin : majuscule pour le n° 1, minuscule pour le n° 2 */
+static const char LETTRE_ENGIN[NB_ENGINS] = {'D', 'R', 'd', 'r'};
+
+/* Couleur de base : bleu pour un drone, orange pour un robot */
+static const char *couleur_si_drone(const t_engin *engin)
+{
+    if (est_un_drone(engin)) {
+        return C_DRONE;
+    }
+    return C_ROBOT;
+}
+
+/* Indice du premier engin sur la case "ici", ou -1 s'il n'y en a pas */
+static int engin_ici(const t_simulation *sim, t_position ici)
+{
+    int k;
+
+    for (k = 0; k < NB_ENGINS; k++) {
+        if (meme_position(sim->engins[k].pos, ici)) {
+            return k;
+        }
+    }
+    return -1;
+}
+
 /* Affiche une case en choisissant ce qu'il y a de plus important à montrer */
 static void afficher_case(const t_simulation *sim, int lig, int col)
 {
     const t_technicien *tech = &sim->technicien;
-    const t_engin *e = sim->engins;   /* e[DRONE], e[ROBOT], e[DRONE_RENFORT], e[ROBOT_RENFORT] */
+    const t_engin *e = sim->engins;   /* e[DRONE], e[ROBOT], e[DRONE_2], e[ROBOT_2] */
     const t_engin *pilote = &e[sim->engin_actif];
     t_position ici;
     t_case terrain = sim->grille[lig][col];
@@ -165,14 +190,12 @@ static void afficher_case(const t_simulation *sim, int lig, int col)
         } else {
             symbole(C_TECH, '@');
         }
-    } else if (meme_position(e[DRONE].pos, ici) && (!meme_position(e[ROBOT].pos, ici) || sim->engin_actif == DRONE)) {
-        symbole(couleur_engin(&e[DRONE], C_DRONE), 'D');
-    } else if (meme_position(e[ROBOT].pos, ici)) {
-        symbole(couleur_engin(&e[ROBOT], C_ROBOT), 'R');
-    } else if (e[DRONE_RENFORT].en_service && meme_position(e[DRONE_RENFORT].pos, ici)) {
-        symbole(couleur_engin(&e[DRONE_RENFORT], C_DRONE), 'd');   /* renforts : en minuscules */
-    } else if (e[ROBOT_RENFORT].en_service && meme_position(e[ROBOT_RENFORT].pos, ici)) {
-        symbole(couleur_engin(&e[ROBOT_RENFORT], C_ROBOT), 'r');
+    } else if (meme_position(pilote->pos, ici)) {
+        /* l'engin piloté passe devant les autres s'ils sont sur la même case */
+        symbole(couleur_engin(pilote, couleur_si_drone(pilote)), LETTRE_ENGIN[sim->engin_actif]);
+    } else if (engin_ici(sim, ici) != -1) {
+        int k = engin_ici(sim, ici);
+        symbole(couleur_engin(&e[k], couleur_si_drone(&e[k])), LETTRE_ENGIN[k]);
     } else if (pilote->a_destination && meme_position(pilote->destination, ici)) {
         symbole(C_DESTINATION, 'x');
     } else if (dechet_visible) {
@@ -266,27 +289,22 @@ static void afficher_ligne_panneau(const t_simulation *sim, int ligne)
     switch (ligne) {
         case 0:
             printf("Temps %02d:%02d    Pilote : %s", secondes / 60, secondes % 60,
-                   sim->engin_actif == DRONE ? "DRONE" : "ROBOT");
+                   nom_engin(&e[sim->engin_actif]));
             break;
-        case 2:  printf("Drone  "); afficher_etat_engin(&e[DRONE]); break;
-        case 3:  printf("Robot  "); afficher_etat_engin(&e[ROBOT]); break;
-        case 4:  printf("Technicien : "); afficher_etat_technicien(sim); break;
+        case 1:  printf("Drone 1 (D)  "); afficher_etat_engin(&e[DRONE]); break;
+        case 2:  printf("Drone 2 (d)  "); afficher_etat_engin(&e[DRONE_2]); break;
+        case 3:  printf("Robot 1 (R)  "); afficher_etat_engin(&e[ROBOT]); break;
+        case 4:  printf("Robot 2 (r)  "); afficher_etat_engin(&e[ROBOT_2]); break;
         case 5:
-            if (nb_renforts_en_service(sim) > 0) {
-                printf("Renforts : d %d %%  r %d %% (%d/%d)%s", e[DRONE_RENFORT].batterie,
-                       e[ROBOT_RENFORT].batterie, charge_totale(&e[ROBOT_RENFORT]), CAPACITE_ROBOT,
-                       sim->renforts_appeles ? "" : " (rentrent)");
-            } else {
-                printf("Renforts : au garage (mode auto, pollution > %d %%)", SEUIL_RENFORTS);
-            }
-            break;
-        case 6:
-            printf("Robot porte : %sp%s %d  %sv%s %d  %sm%s %d   (%d/%d)",
+            printf("Bennes : R %sp%s%d %sv%s%d %sm%s%d (%d/%d)   r %sp%s%d %sv%s%d %sm%s%d (%d/%d)",
                    C_DECHET[PLASTIQUE], DEFAUT, e[ROBOT].charge[PLASTIQUE],
                    C_DECHET[VERRE], DEFAUT, e[ROBOT].charge[VERRE],
-                   C_DECHET[METAL], DEFAUT, e[ROBOT].charge[METAL],
-                   charge_totale(&e[ROBOT]), CAPACITE_ROBOT);
+                   C_DECHET[METAL], DEFAUT, e[ROBOT].charge[METAL], charge_totale(&e[ROBOT]), CAPACITE_ROBOT,
+                   C_DECHET[PLASTIQUE], DEFAUT, e[ROBOT_2].charge[PLASTIQUE],
+                   C_DECHET[VERRE], DEFAUT, e[ROBOT_2].charge[VERRE],
+                   C_DECHET[METAL], DEFAUT, e[ROBOT_2].charge[METAL], charge_totale(&e[ROBOT_2]), CAPACITE_ROBOT);
             break;
+        case 6:  printf("Technicien : "); afficher_etat_technicien(sim); break;
         case 8:  printf("             detectes  tries  au sol"); break;
         case 9:  afficher_ligne_type(sim, PLASTIQUE); break;
         case 10: afficher_ligne_type(sim, VERRE); break;

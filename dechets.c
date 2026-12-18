@@ -60,7 +60,7 @@ int nb_dechets_en_attente_type(const t_simulation *sim, t_type_dechet type)
 
 /* ---------- Drone : détection ---------- */
 
-/* Scanne la case d'un drone (celui du joueur ou celui de renfort) et ses 8 voisines.
+/* Scanne la case d'un drone (drone 1 ou drone 2) et ses 8 voisines.
  * Renvoie le nombre de NOUVEAUX déchets détectés. */
 int detecter_dechets(t_simulation *sim, const t_engin *drone)
 {
@@ -157,7 +157,7 @@ int ajouter_dechet(t_simulation *sim, int lig, int col, t_type_dechet type)
         return 0;
     }
     for (i = 0; i < NB_ENGINS; i++) {
-        if (sim->engins[i].en_service && sim->engins[i].pos.lig == lig && sim->engins[i].pos.col == col) {
+        if (sim->engins[i].pos.lig == lig && sim->engins[i].pos.col == col) {
             return 0;   /* pas sous un engin */
         }
     }
