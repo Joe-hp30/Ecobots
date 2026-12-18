@@ -76,10 +76,10 @@ void afficher_regles(void)
     clrscr();
     printf("REGLES\n\n");
     printf("- Des dechets de 3 types (plastique, verre, metal) apparaissent au hasard, invisibles.\n");
-    printf("- Le drone detecte un dechet s'il passe sur sa case ou sur une des 8 cases voisines.\n");
-    printf("- Le robot ramasse les dechets detectes en passant dessus (%d au maximum),\n", CAPACITE_ROBOT);
+    printf("- Un drone detecte un dechet s'il passe sur sa case ou sur une des 8 cases voisines.\n");
+    printf("- Un robot ramasse les dechets detectes en passant dessus (%d au maximum),\n", CAPACITE_ROBOT);
     printf("  puis les trie : chaque centre (P, V, M) n'accepte qu'un type de dechet.\n");
-    printf("- Batteries : le drone use %d %% par case ; le robot %d %% a vide, + %d %% par dechet porte.\n",
+    printf("- Batteries : un drone use %d %% par case ; un robot %d %% a vide, + %d %% par dechet porte.\n",
            CONSO_DRONE, CONSO_ROBOT_VIDE, CONSO_ROBOT_PAR_DECHET);
     printf("  Sur une station (+), un engin remonte a 100 %% : %d secondes s'il est vide,\n"
            "  moins s'il lui reste de la batterie (a 50 %% : moitie moins).\n",

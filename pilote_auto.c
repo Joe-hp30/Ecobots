@@ -37,7 +37,7 @@ void basculer_mode_auto(t_simulation *sim)
 {
     sim->mode_auto = !sim->mode_auto;
     if (sim->mode_auto) {
-        ecrire_message(sim, "Mode automatique : le drone et le robot se debrouillent seuls.");
+        ecrire_message(sim, "Mode automatique : les 4 engins se debrouillent seuls.");
         signaler(sim, EVT_AUTO_OUI);
     } else {
         ecrire_message(sim, "Mode automatique coupe : vous reprenez les commandes.");

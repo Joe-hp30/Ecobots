@@ -9,7 +9,7 @@
  *   simulation.c   cœur : initialisation, cases, plus courts chemins, engins, batteries,
  *                  commandes, technicien, avancer_temps()
  *   dechets.c      déchets (apparition, détection, ramassage, tri) et pollution
- *   pilote_auto.c  mode automatique (le drone et le robot se pilotent seuls)
+ *   pilote_auto.c  mode automatique (les 4 engins se pilotent seuls)
  *   carte.c        réserve fixe, réserve aléatoire (extension E1) et vérification des proportions
  *
  * La simulation avance en temps réel par petits pas appelés "ticks" :
@@ -225,7 +225,7 @@ typedef struct {
     int pollution;                /* pollution de la réserve, de 0 à POLLUTION_MAX (pour mille) */
     int pollution_definitive;     /* part qui ne redescendra jamais (pour mille) */
     int pollution_max;            /* la plus haute atteinte pendant la partie */
-    int mode_auto;                /* 1 : le drone et le robot se pilotent tout seuls */
+    int mode_auto;                /* 1 : les 4 engins se pilotent tout seuls */
     int dernier_passage[NB_LIGNES][NB_COLONNES];   /* tick où le drone a scanné la case (mode auto) */
     int evenements[NB_EVENEMENTS];  /* 1 si l'événement vient d'arriver (pas encore lu par l'IHM) */
     char message[TAILLE_MESSAGE]; /* dernier message, rempli par le moteur */
