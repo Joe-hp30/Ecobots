@@ -118,11 +118,6 @@ void charger_sons(void)
                                    {784, 784, 0.25f, 0.15f}};
     static const t_note fin[] = {{784, 784, 0.14f, 0.15f}, {659, 659, 0.14f, 0.15f}, {698, 698, 0.14f, 0.15f},
                                  {523, 523, 0.40f, 0.15f}};
-    static const t_note renforts_arrivent[] = {{392, 392, 0.09f, 0.4f}, {392, 392, 0.09f, 0.4f},
-                                               {523, 523, 0.09f, 0.4f}, {659, 659, 0.09f, 0.4f},
-                                               {784, 784, 0.30f, 0.4f}};             /* petite fanfare */
-    static const t_note renforts_rentrent[] = {{659, 659, 0.10f, 0.2f}, {523, 523, 0.10f, 0.2f},
-                                               {392, 392, 0.22f, 0.2f}};
     static const t_note oiseau[] = {{2600, 3400, 0.07f, 0.0f}, {0, 0, 0.05f, 0.0f}, {2700, 3600, 0.07f, 0.0f},
                                     {0, 0, 0.05f, 0.0f}, {3000, 2400, 0.10f, 0.0f}};
     static const t_note oiseau2[] = {{3200, 3200, 0.05f, 0.0f}, {2400, 2400, 0.05f, 0.0f}, {0, 0, 0.12f, 0.0f},
@@ -150,8 +145,6 @@ void charger_sons(void)
     sons[EVT_TECHNICIEN_PART] = fabriquer(technicien_part, NB_NOTES(technicien_part), VOLUME * 0.8f);
     sons[EVT_TECHNICIEN_DEPOSE] = fabriquer(technicien_depose, NB_NOTES(technicien_depose), VOLUME);
     sons[EVT_CHANGER_ENGIN] = fabriquer(changer_engin, NB_NOTES(changer_engin), VOLUME * 0.7f);
-    sons[EVT_RENFORTS_ARRIVENT] = fabriquer(renforts_arrivent, NB_NOTES(renforts_arrivent), VOLUME);
-    sons[EVT_RENFORTS_RENTRENT] = fabriquer(renforts_rentrent, NB_NOTES(renforts_rentrent), VOLUME);
     sons[S_DEBUT] = fabriquer(debut, NB_NOTES(debut), VOLUME);
     sons[S_FIN] = fabriquer(fin, NB_NOTES(fin), VOLUME);
     sons[S_OISEAU] = fabriquer(oiseau, NB_NOTES(oiseau), VOLUME_OISEAUX);

@@ -9,7 +9,7 @@
  *   simulation.c   cœur : initialisation, cases, plus courts chemins, engins, batteries,
  *                  commandes, technicien, avancer_temps()
  *   dechets.c      déchets (apparition, détection, ramassage, tri) et pollution
- *   pilote_auto.c  mode automatique (le drone et le robot se pilotent seuls)
+ *   pilote_auto.c  mode automatique (les 4 engins se pilotent seuls)
  *   carte.c        réserve fixe, réserve aléatoire (extension E1) et vérification des proportions
  *
  * La simulation avance en temps réel par petits pas appelés "ticks" :
@@ -59,8 +59,6 @@
 #define DUREE_RECHARGE         (5 * TICKS_PAR_SECONDE)   /* recharge complète (0 -> 100 %) : 5 secondes ;
                                                             plus courte si la batterie n'est pas vide */
 #define SEUIL_BATTERIE_FAIBLE  20   /* en dessous : alerte "batterie faible" */
-#define SEUIL_RENFORTS         50   /* mode auto : au-dessus de 50 % de pollution, un 2e drone et un
-                                       2e robot viennent aider ; en dessous, ils rentrent au garage */
 #define DUREE_REPRISE_EN_MAIN  (5 * TICKS_PAR_SECONDE)   /* mode auto : après une flèche ou un clic,
                                                             le pilote laisse l'engin au joueur 5 s */
 
@@ -103,17 +101,17 @@ typedef enum {
     DROITE,
     CLIC,            /* clic sur une case : l'IHM appelle definir_destination() */
     CHANGER_ENGIN,
-    MODE_AUTO,       /* active / coupe le pilote automatique des deux engins */
+    MODE_AUTO,       /* active / coupe le pilote automatique des quatre engins */
     QUITTER
 } t_commande;
 
-/* Les engins : le drone et le robot du joueur, et les renforts appelés en mode auto.
+/* Les engins (cahier des charges : 2 drones et 2 robots collecteurs).
  * Ce sont aussi les indices du tableau sim->engins. */
 typedef enum {
-    DRONE,
-    ROBOT,
-    DRONE_RENFORT,
-    ROBOT_RENFORT,
+    DRONE,      /* drone 1 */
+    ROBOT,      /* robot 1 */
+    DRONE_2,    /* drone 2 */
+    ROBOT_2,    /* robot 2 */
     NB_ENGINS
 } t_type_engin;
 
@@ -140,8 +138,6 @@ typedef enum {
 typedef enum {
     EVT_POLLUTION_DEFINITIVE,   /* un déchet oublié a abîmé la réserve pour de bon */
     EVT_PANNE,
-    EVT_RENFORTS_ARRIVENT,      /* mode auto, pollution > 50 % : un 2e drone et un 2e robot sortent */
-    EVT_RENFORTS_RENTRENT,      /* pollution < 50 % : ils rentrent au garage */
     EVT_ALERTE_POLLUTION,       /* la pollution passe 50 % ou 80 % */
     EVT_TRI,                    /* déchets déposés dans le bon centre */
     EVT_DETECTION,              /* le drone a repéré un déchet */
@@ -179,7 +175,7 @@ typedef struct {
 
 /* Un engin : drone ou robot */
 typedef struct {
-    t_type_engin type;             /* DRONE, ROBOT, DRONE_RENFORT ou ROBOT_RENFORT */
+    t_type_engin type;             /* DRONE, ROBOT, DRONE_2 ou ROBOT_2 */
     t_position pos;
     int charge[NB_TYPES_DECHETS];  /* robot seulement : déchets transportés, par type */
     int batterie;                  /* en %, de 0 à BATTERIE_MAX */
@@ -191,8 +187,6 @@ typedef struct {
     int duree_recharge;            /* durée totale de la recharge en cours, en ticks */
     int batterie_debut_recharge;   /* niveau au début de la recharge */
     int reprise_en_main;           /* ticks pendant lesquels le pilote automatique laisse l'engin au joueur */
-    int en_service;                /* 1 s'il est sur la carte (toujours pour le drone et le robot du joueur) */
-    int rentre;                    /* renfort : il rentre au garage pour être rangé */
 } t_engin;
 
 /* Le technicien : un seul pour toute la réserve */
@@ -214,7 +208,6 @@ typedef struct {
     int nb_pannes;
     int nb_recharges;
     int nb_pollutions_definitives;  /* déchets restés trop longtemps au sol */
-    int nb_appels_renforts;         /* fois où les renforts sont sortis */
 } t_stats;
 
 /* Tout l'état de la simulation */
@@ -224,17 +217,15 @@ typedef struct {
     t_dechet dechets[MAX_DECHETS];
     int nb_dechets;               /* cases utilisées dans le tableau dechets */
     int prochaine_apparition;     /* ticks avant l'apparition du prochain déchet */
-    t_engin engins[NB_ENGINS];    /* engins[DRONE], engins[ROBOT], et les deux renforts */
-    int renforts_appeles;         /* 1 : les renforts doivent être sur la carte */
-    t_position garage;            /* station d'où partent et où rentrent les renforts */
+    t_engin engins[NB_ENGINS];    /* engins[DRONE], engins[ROBOT], engins[DRONE_2], engins[ROBOT_2] */
     t_technicien technicien;
-    t_type_engin engin_actif;     /* DRONE ou ROBOT : l'engin que le joueur pilote */
+    t_type_engin engin_actif;     /* l'engin que le joueur pilote (Tab : le suivant) */
     t_stats stats;
     int en_cours;                 /* passe à 0 quand on quitte */
     int pollution;                /* pollution de la réserve, de 0 à POLLUTION_MAX (pour mille) */
     int pollution_definitive;     /* part qui ne redescendra jamais (pour mille) */
     int pollution_max;            /* la plus haute atteinte pendant la partie */
-    int mode_auto;                /* 1 : le drone et le robot se pilotent tout seuls */
+    int mode_auto;                /* 1 : les 4 engins se pilotent tout seuls */
     int dernier_passage[NB_LIGNES][NB_COLONNES];   /* tick où le drone a scanné la case (mode auto) */
     int evenements[NB_EVENEMENTS];  /* 1 si l'événement vient d'arriver (pas encore lu par l'IHM) */
     char message[TAILLE_MESSAGE]; /* dernier message, rempli par le moteur */
@@ -275,7 +266,7 @@ t_position prochain_pas(const t_simulation *sim, t_position depart, t_position a
 /* ---------- Engins (simulation.c) ---------- */
 
 t_engin *engin_pilote(t_simulation *sim);
-int est_un_drone(const t_engin *engin);   /* drone du joueur ou de renfort */
+int est_un_drone(const t_engin *engin);   /* drone 1 ou drone 2 */
 const char *nom_engin(const t_engin *engin);
 int charge_totale(const t_engin *engin);
 int deplacer_engin(t_simulation *sim, t_engin *engin, t_commande direction);
@@ -325,7 +316,6 @@ int pollution_definitive_pourcent(const t_simulation *sim);
 /* ---------- Mode automatique (pilote_auto.c) ---------- */
 
 void basculer_mode_auto(t_simulation *sim);
-void piloter_automatiquement(t_simulation *sim);       /* appelé à chaque tick (renforts compris) */
-int nb_renforts_en_service(const t_simulation *sim);
+void piloter_automatiquement(t_simulation *sim);       /* appelé à chaque tick, en mode auto */
 
 #endif

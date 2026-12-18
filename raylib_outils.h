@@ -41,8 +41,8 @@ static const Color C_TOIT         = {196, 82, 60, 255};
 static const Color C_BOIS         = {122, 76, 46, 255};
 static const Color C_VITRE        = {176, 224, 248, 255};
 static const Color C_DRONE        = {45, 104, 232, 255};
-static const Color C_DRONE_RENFORT = {28, 160, 200, 255};   /* renforts : autres couleurs */
-static const Color C_ROBOT_RENFORT = {205, 55, 95, 255};
+static const Color C_DRONE_2      = {28, 160, 200, 255};   /* drone 2 et robot 2 : autres couleurs */
+static const Color C_ROBOT_2      = {205, 55, 95, 255};
 static const Color C_ROBOT        = {245, 140, 35, 255};
 static const Color C_GILET        = {255, 122, 42, 255};
 static const Color C_PEAU         = {240, 196, 140, 255};
@@ -79,6 +79,8 @@ const char *texte_si(int condition, const char *si_oui, const char *si_non);
 float nombre_si(int condition, float si_oui, float si_non);
 Color melanger_couleurs(Color a, Color b, float k);            /* k = 0 : a, k = 1 : b */
 Color plus_sombre(Color c, float k);
+Color couleur_engin(t_type_engin type);                         /* bleu, orange, bleu clair ou framboise */
+const char *nom_affiche(t_type_engin type);                     /* "Drone 1", "Robot 1"... */
 
 /* ---------- Fenêtre virtuelle ---------- */
 
@@ -115,7 +117,7 @@ void dessiner_etat(const t_engin *engin, Vector2 c, int pilote);   /* anneau : p
 
 /* ---------- Déplacements fluides ----------
  * Le moteur fait sauter les engins de case en case ; à l'écran, ils glissent doucement.
- * Une position affichée par engin (indices DRONE... ROBOT_RENFORT) et une pour le technicien. */
+ * Une position affichée par engin (indices DRONE... ROBOT_2) et une pour le technicien. */
 
 #define SUIVI_TECH NB_ENGINS
 typedef struct {

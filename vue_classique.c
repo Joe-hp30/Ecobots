@@ -285,19 +285,16 @@ void dessiner_vue_classique(const t_simulation *sim, t_position *survol)
                              2.5f, couleur_si(ok, Fade(WHITE, 0.9f), C_BAT_FAIBLE));
     }
 
-    dessiner_trajet(sim, &e[sim->engin_actif], couleur_si(sim->engin_actif == DRONE, C_DRONE, C_ROBOT));
-    for (i = 0; i < NB_ENGINS; i++) {   /* un renfort rangé au garage n'est pas sur la carte */
-        if (!e[i].en_service) {
-            suivis[i].connu = 0;
+    dessiner_trajet(sim, &e[sim->engin_actif], couleur_engin(sim->engin_actif));
+    for (i = 0; i < NB_ENGINS; i++) {   /* d'abord les robots... */
+        if (!est_un_drone(&e[i])) {
+            dessiner_engin(&e[i], sim->engin_actif == e[i].type, couleur_engin(e[i].type));
         }
     }
-    dessiner_engin(&e[ROBOT], sim->engin_actif == ROBOT, C_ROBOT);
-    if (e[ROBOT_RENFORT].en_service) {
-        dessiner_engin(&e[ROBOT_RENFORT], 0, C_ROBOT_RENFORT);
-    }
     dessiner_technicien(sim);
-    if (e[DRONE_RENFORT].en_service) {
-        dessiner_engin(&e[DRONE_RENFORT], 0, C_DRONE_RENFORT);
+    for (i = 0; i < NB_ENGINS; i++) {   /* ...puis les drones, en dernier : ils volent */
+        if (est_un_drone(&e[i])) {
+            dessiner_engin(&e[i], sim->engin_actif == e[i].type, couleur_engin(e[i].type));
+        }
     }
-    dessiner_engin(&e[DRONE], sim->engin_actif == DRONE, C_DRONE);   /* en dernier : il vole */
 }

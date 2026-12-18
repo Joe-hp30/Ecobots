@@ -12,7 +12,6 @@
  */
 
 #include <stdio.h>
-#include <string.h>
 #include "simulation.h"
 
 /* Les 4 voisines d'une case : en haut, en bas, à gauche, à droite */
@@ -26,8 +25,13 @@ static const int DC[4] = {0, 0, -1, 1};
 /* Écrit un message pour l'IHM sans dépasser le tableau */
 void ecrire_message(t_simulation *sim, const char *texte)
 {
-    strncpy(sim->message, texte, TAILLE_MESSAGE - 1);
-    sim->message[TAILLE_MESSAGE - 1] = '\0';
+    int i = 0;
+
+    while (texte[i] != '\0' && i < TAILLE_MESSAGE - 1) {   /* copie caractère par caractère */
+        sim->message[i] = texte[i];
+        i++;
+    }
+    sim->message[i] = '\0';
 }
 
 /* Note un événement : l'IHM le verra dans sim->evenements (pour jouer un son) */
@@ -271,20 +275,21 @@ static int station_la_plus_proche(const t_simulation *sim, t_position depart, t_
 
 static void init_engin(t_engin *engin, t_type_engin type, t_position depart)
 {
-    memset(engin, 0, sizeof(*engin));
+    t_engin vide = {0};   /* une structure dont tous les champs valent 0 */
+
+    *engin = vide;        /* copie d'une structure avec = (chapitre 17) */
     engin->type = type;
     engin->pos = depart;
     engin->batterie = BATTERIE_MAX;
     engin->etat = OPERATIONNEL;
-    engin->en_service = 1;
 }
 
-/* Une fois la grille remplie : engins sur le premier centre de tri trouvé, renforts rangés au garage
- * (la station la plus proche de la maison), technicien chez lui, et premiers déchets (cachés). */
+/* Une fois la grille remplie : drone 1 et robot 1 sur le premier centre de tri trouvé, drone 2 et
+ * robot 2 sur la station la plus proche de la maison, technicien chez lui, premiers déchets (cachés). */
 static void demarrer_partie(t_simulation *sim)
 {
     int l, c, depart_trouve = 0;
-    t_position depart = {0, 0};
+    t_position depart = {0, 0}, depart2;
 
     for (l = 0; l < NB_LIGNES; l++) {
         for (c = 0; c < NB_COLONNES; c++) {
@@ -301,26 +306,32 @@ static void demarrer_partie(t_simulation *sim)
     }
     init_engin(&sim->engins[DRONE], DRONE, depart);
     init_engin(&sim->engins[ROBOT], ROBOT, depart);
-    if (!station_la_plus_proche(sim, sim->technicien.maison, &sim->garage)) {
-        sim->garage = depart;
+    if (!station_la_plus_proche(sim, sim->technicien.maison, &depart2)) {
+        depart2 = depart;
     }
-    init_engin(&sim->engins[DRONE_RENFORT], DRONE_RENFORT, sim->garage);
-    init_engin(&sim->engins[ROBOT_RENFORT], ROBOT_RENFORT, sim->garage);
-    sim->engins[DRONE_RENFORT].en_service = 0;   /* rangés au garage : pas sur la carte */
-    sim->engins[ROBOT_RENFORT].en_service = 0;
+    init_engin(&sim->engins[DRONE_2], DRONE_2, depart2);
+    init_engin(&sim->engins[ROBOT_2], ROBOT_2, depart2);
     sim->technicien.pos = sim->technicien.maison;
     sim->technicien.etat = A_LA_MAISON;
     sim->engin_actif = DRONE;
     sim->en_cours = 1;
     placer_dechets_depart(sim);
     sim->prochaine_apparition = delai_apparition(nb_dechets_au_sol(sim));
-    ecrire_message(sim, "Cliquez sur une case pour y envoyer le drone (A : mode automatique).");
+    ecrire_message(sim, "Pilotez le drone 1 (Tab : engin suivant) ou passez en mode automatique (A).");
+}
+
+/* Met tous les champs de la simulation à 0 : aucune valeur au hasard en mémoire */
+static void vider_simulation(t_simulation *sim)
+{
+    t_simulation vide = {0};
+
+    *sim = vide;
 }
 
 /* Réserve fixe : toujours la même (pratique pour les tests et la soutenance) */
 void init_simulation(t_simulation *sim)
 {
-    memset(sim, 0, sizeof(*sim));   /* tout à 0 : aucune valeur au hasard en mémoire */
+    vider_simulation(sim);
     charger_reserve_fixe(sim);
     demarrer_partie(sim);
 }
@@ -328,7 +339,7 @@ void init_simulation(t_simulation *sim)
 /* Réserve générée au hasard, vérifiée par reserve_bien_proportionnee() (extension E1) */
 void init_simulation_aleatoire(t_simulation *sim)
 {
-    memset(sim, 0, sizeof(*sim));
+    vider_simulation(sim);
     generer_reserve_aleatoire(sim);   /* garde la réserve fixe si aucune réserve tirée n'est correcte */
     demarrer_partie(sim);
 }
@@ -342,12 +353,12 @@ t_engin *engin_pilote(t_simulation *sim)
 
 int est_un_drone(const t_engin *engin)
 {
-    return engin->type == DRONE || engin->type == DRONE_RENFORT;
+    return engin->type == DRONE || engin->type == DRONE_2;
 }
 
 const char *nom_engin(const t_engin *engin)
 {
-    static const char *NOMS[NB_ENGINS] = {"drone", "robot", "drone de renfort", "robot de renfort"};
+    static const char *NOMS[NB_ENGINS] = {"drone 1", "robot 1", "drone 2", "robot 2"};
     return NOMS[engin->type];
 }
 
@@ -538,6 +549,7 @@ static void arriver_sur_case(t_simulation *sim, t_engin *engin, int conso)
 void appliquer_commande(t_simulation *sim, t_commande cmd)
 {
     t_engin *engin = engin_pilote(sim);
+    char texte[TAILLE_MESSAGE];
     int conso;
 
     if (!sim->en_cours) {
@@ -552,14 +564,13 @@ void appliquer_commande(t_simulation *sim, t_commande cmd)
             basculer_mode_auto(sim);
             break;
 
-        case CHANGER_ENGIN:
-            if (sim->engin_actif == DRONE) {
-                sim->engin_actif = ROBOT;
-                ecrire_message(sim, "Vous pilotez le ROBOT.");
-            } else {
+        case CHANGER_ENGIN:   /* engin suivant : drone 1, robot 1, drone 2, robot 2, puis on recommence */
+            sim->engin_actif = sim->engin_actif + 1;
+            if (sim->engin_actif == NB_ENGINS) {
                 sim->engin_actif = DRONE;
-                ecrire_message(sim, "Vous pilotez le DRONE.");
             }
+            snprintf(texte, sizeof(texte), "Vous pilotez le %s.", nom_engin(&sim->engins[sim->engin_actif]));
+            ecrire_message(sim, texte);
             signaler(sim, EVT_CHANGER_ENGIN);
             break;
 
@@ -644,7 +655,7 @@ static void mettre_a_jour_technicien(t_simulation *sim)
 
     /* Libre (chez lui ou sur le retour) : un engin en panne le fait partir */
     for (t = 0; t < NB_ENGINS && (tech->etat == A_LA_MAISON || tech->etat == RENTRE); t++) {
-        if (sim->engins[t].en_service && sim->engins[t].etat == EN_PANNE) {
+        if (sim->engins[t].etat == EN_PANNE) {
             if (tech->etat == A_LA_MAISON) {
                 signaler(sim, EVT_TECHNICIEN_PART);
             }
@@ -706,16 +717,16 @@ void avancer_temps(t_simulation *sim)
     if (!sim->en_cours) {
         return;
     }
-    for (t = DRONE; t <= ROBOT; t++) {   /* le drone et le robot du joueur */
+    for (t = 0; t < NB_ENGINS; t++) {
         if (sim->engins[t].reprise_en_main > 0) {
             sim->engins[t].reprise_en_main--;
         }
     }
-    piloter_automatiquement(sim);   /* mode auto, et renforts (qui se pilotent toujours seuls) */
+    if (sim->mode_auto) {
+        piloter_automatiquement(sim);
+    }
     for (t = 0; t < NB_ENGINS; t++) {
-        if (sim->engins[t].en_service) {
-            mettre_a_jour_engin(sim, &sim->engins[t]);
-        }
+        mettre_a_jour_engin(sim, &sim->engins[t]);
     }
     mettre_a_jour_technicien(sim);
     faire_apparaitre_dechet(sim);

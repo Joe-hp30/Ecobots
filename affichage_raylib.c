@@ -88,13 +88,10 @@ static void dessiner_bandeau(const t_simulation *sim)
             18 * k, 0, C_TEXTE_CLAIR);
 
     pastille(LARGEUR_FENETRE - 14, cy, TextFormat("%02d:%02d", secondes / 60, secondes % 60), 22, C_VERT_MOYEN, WHITE, &x);
-    pastille(x - 8, cy, texte_si(sim->engin_actif == DRONE, "Pilote : drone", "Pilote : robot"), 18,
-             couleur_si(sim->engin_actif == DRONE, C_DRONE, C_ROBOT), WHITE, &x);
+    pastille(x - 8, cy, TextFormat("Pilote : %s", nom_engin(&sim->engins[sim->engin_actif])), 18,
+             couleur_engin(sim->engin_actif), WHITE, &x);
     if (sim->mode_auto) {
         pastille(x - 8, cy, "Mode auto", 18, C_BAT_OK, WHITE, &x);
-    }
-    if (nb_renforts_en_service(sim) > 0) {
-        pastille(x - 8, cy, "Renforts en mission", 18, C_ROBOT_RENFORT, WHITE, &x);
     }
     if (pollution_pourcent(sim) >= 50) {
         pastille(x - 8, cy, TextFormat("Pollution %d %%", pollution_pourcent(sim)), 18, C_BAT_FAIBLE, WHITE, &x);
@@ -138,23 +135,25 @@ static void nombre_c(int n, float cx, float cy, float taille, Color c)
 }
 
 /* Une ligne "engin" du panneau (56 px de haut) : icône, nom, état, jauge de batterie */
+#define HAUTEUR_LIGNE_ENGIN 52   /* une ligne par engin dans la carte "Engins" */
+
 static void ligne_engin(float x, float y, float w, const t_engin *engin, int pilote)
 {
     int est_drone = est_un_drone(engin);
-    Color accent = couleur_si(est_drone, C_DRONE, C_ROBOT);
+    Color accent = couleur_engin(engin->type);
     float bx = x + 54, bw = w - 54 - 72;
     int b = engin->batterie, hors_service = (engin->etat == EN_PANNE || engin->etat == TRANSPORTE);
 
     if (pilote) {
-        rect_arrondi(x + 6, y, w - 12, 56, 10, Fade(accent, 0.10f));
-        rect_arrondi(x + 6, y + 9, 4, 38, 2, accent);
+        rect_arrondi(x + 6, y, w - 12, HAUTEUR_LIGNE_ENGIN, 10, Fade(accent, 0.12f));
+        rect_arrondi(x + 6, y + 8, 4, HAUTEUR_LIGNE_ENGIN - 16, 2, accent);
     }
     if (est_drone) {
-        icone_drone(point(x + 31, y + 28), couleur_si(hors_service, C_EN_PANNE, C_DRONE), 0.85f, engin->etat == OPERATIONNEL);
+        icone_drone(point(x + 31, y + 26), couleur_si(hors_service, C_EN_PANNE, accent), 0.85f, engin->etat == OPERATIONNEL);
     } else {
-        icone_robot(point(x + 31, y + 30), couleur_si(hors_service, C_EN_PANNE, C_ROBOT), 0.9f, engin->charge, 1.0f);
+        icone_robot(point(x + 31, y + 28), couleur_si(hors_service, C_EN_PANNE, accent), 0.9f, engin->charge, 1.0f);
     }
-    texte_g(texte_si(est_drone, "Drone", "Robot"), bx, y + 16, 24, 1, C_TEXTE);
+    texte_g(nom_affiche(engin->type), bx, y + 15, 22, 1, C_TEXTE);
 
     /* état, à droite du nom */
     switch (engin->etat) {
@@ -166,15 +165,19 @@ static void ligne_engin(float x, float y, float w, const t_engin *engin, int pil
         case TRANSPORTE: texte_g("Ramené", bx + 80, y + 17, 19, 1, C_BAT_FAIBLE); break;
         default:
             if (pilote) {
-                texte_g("piloté", bx + 80, y + 17, 19, 1, accent);
+                texte_g("piloté", bx + 80, y + 16, 18, 1, accent);
             }
             break;
     }
+    if (!est_drone) {   /* robot : sa benne (déchets transportés / capacité) */
+        texte_d(TextFormat("benne %d/%d", charge_totale(engin), CAPACITE_ROBOT), x + w - 14, y + 16, 17, 1,
+                couleur_si(charge_totale(engin) == CAPACITE_ROBOT, C_BAT_MOYEN, C_TEXTE_DOUX));
+    }
 
     /* jauge de batterie */
-    rect_arrondi(bx, y + 34, bw, 11, 5.5f, rgb(226, 232, 224));
-    jauge(bx, y + 34, bw, b, couleur_batterie(b));
-    texte_d(TextFormat("%d %%", b), x + w - 14, y + 39, 23, 1,
+    rect_arrondi(bx, y + 32, bw, 10, 5, rgb(226, 232, 224));
+    jauge(bx, y + 32, bw, b, couleur_batterie(b));
+    texte_d(TextFormat("%d %%", b), x + w - 14, y + 37, 21, 1,
             couleur_si(b <= SEUIL_BATTERIE_FAIBLE, C_BAT_FAIBLE, C_TEXTE));
 }
 
@@ -255,40 +258,21 @@ static void texte_une_ligne(const char *s, float x, float cy, float largeur, flo
 
 #define HAUTEUR_MESSAGE 28   /* la ligne de message, en bas du panneau */
 
-/* Carte "Renforts" : au garage, ou en mission avec leurs batteries */
-static void carte_renforts(const t_simulation *sim, float x, float y, float w)
-{
-    const t_engin *d2 = &sim->engins[DRONE_RENFORT], *r2 = &sim->engins[ROBOT_RENFORT];
-
-    carte(x, y, w, 62);
-    icone_drone(point(x + 22, y + 24), C_DRONE_RENFORT, 0.6f, d2->en_service && d2->etat == OPERATIONNEL);
-    icone_robot(point(x + 38, y + 42), C_ROBOT_RENFORT, 0.6f, r2->charge, 1.0f);
-    texte_g("Renforts", x + 54, y + 20, 23, 1, C_TEXTE);
-    if (nb_renforts_en_service(sim) == 0) {
-        texte_g(texte_si(sim->mode_auto, "Au garage : sortent si pollution > 50 %", "Au garage (seulement en mode auto)"),
-                x + 54, y + 44, 17, 0, C_TEXTE_DOUX);
-        return;
-    }
-    texte_g(TextFormat("Drone %d %%   ·   Robot %d %% (%d/%d)%s", d2->batterie, r2->batterie, charge_totale(r2),
-                       CAPACITE_ROBOT, texte_si(sim->renforts_appeles, "", "   · rentrent")),
-            x + 54, y + 44, 17, 1, C_ROBOT_RENFORT);
-}
-
 static void dessiner_panneau(const t_simulation *sim)
 {
     const t_technicien *tech = &sim->technicien;
-    const t_engin *robot = &sim->engins[ROBOT];
     const char *cible = nom_engin(&sim->engins[tech->cible]);
     /* Le panneau est dessiné avec une largeur de LARGEUR_PANNEAU, puis affiché à ECHELLE_PANNEAU (85 %) :
      * il prend moins de place à l'écran, et il a plus de hauteur pour ses cartes. */
     float hauteur = HAUTEUR_GRILLE / ECHELLE_PANNEAU;
     float x0 = LARGEUR_GRILLE, x = x0 + 12, w = LARGEUR_PANNEAU - 24, y = bandeau + 10, h;
     /* Si le panneau est plus haut que nécessaire, on espace un peu les cartes (et le message prend le reste) */
-    float ecart = (hauteur - 20 - (184 + 62 + 62 + 146 + 76 + 152 + HAUTEUR_MESSAGE)) / 6.0f;
+    float hauteur_engins = 38 + NB_ENGINS * (HAUTEUR_LIGNE_ENGIN + 4) + 4;   /* carte "Engins" : 4 lignes */
+    float ecart = (hauteur - 20 - (hauteur_engins + 62 + 146 + 76 + 152 + HAUTEUR_MESSAGE)) / 5.0f;
     float colonnes[3] = {x + 178, x + 240, x + 300};   /* colonnes du tableau des déchets */
     const char *texte;
     Color couleur_point;
-    int t, k, slot;
+    int i, t;
     Camera2D cp = camera;
 
     if (ecart < 10) ecart = 10;
@@ -301,25 +285,16 @@ static void dessiner_panneau(const t_simulation *sim)
     BeginMode2D(cp);
     echelle_texte = ECHELLE_PANNEAU;   /* pour choisir la bonne taille de police (texte net) */
 
-    /* --- Engins --- */
-    carte(x, y, w, 184);
+    /* --- Engins : les 2 drones puis les 2 robots --- */
+    carte(x, y, w, hauteur_engins);
     texte_g("Engins", x + 14, y + 20, 26, 1, C_TEXTE);
-    ligne_engin(x, y + 36, w, &sim->engins[DRONE], sim->engin_actif == DRONE);
-    ligne_engin(x, y + 96, w, robot, sim->engin_actif == ROBOT);
-    /* benne du robot */
-    texte_g("Benne", x + 54, y + 168, 19, 0, C_TEXTE_DOUX);
-    for (k = 0; k < CAPACITE_ROBOT; k++) {
-        rect_arrondi(x + 112 + k * 30, y + 155, 26, 26, 6, rgb(236, 240, 234));
+    texte_d("Tab : engin suivant", x + w - 14, y + 21, 16, 0, C_TEXTE_DOUX);
+    for (i = 0; i < NB_ENGINS; i++) {
+        t_type_engin ordre[NB_ENGINS] = {DRONE, DRONE_2, ROBOT, ROBOT_2};
+        t_type_engin k = ordre[i];
+        ligne_engin(x, y + 38 + i * (HAUTEUR_LIGNE_ENGIN + 4), w, &sim->engins[k], sim->engin_actif == k);
     }
-    slot = 0;
-    for (t = 0; t < NB_TYPES_DECHETS; t++) {
-        for (k = 0; k < robot->charge[t] && slot < CAPACITE_ROBOT; k++, slot++) {
-            icone_dechet(point(x + 125 + slot * 30, y + 169), (t_type_dechet) t, 0.8f);
-        }
-    }
-    texte_d(TextFormat("%d / %d", charge_totale(robot), CAPACITE_ROBOT), x + w - 14, y + 168, 22, 1,
-            couleur_si(charge_totale(robot) == CAPACITE_ROBOT, C_BAT_MOYEN, C_TEXTE));
-    y += 184 + ecart;
+    y += hauteur_engins + ecart;
 
     /* --- Technicien --- */
     carte(x, y, w, 62);
@@ -333,10 +308,6 @@ static void dessiner_panneau(const t_simulation *sim)
     }
     DrawCircleV(point(x + 60, y + 44), 4.5f, couleur_point);
     texte_g(texte, x + 71, y + 44, 19, 0, C_TEXTE_DOUX);
-    y += 62 + ecart;
-
-    /* --- Renforts (mode auto) --- */
-    carte_renforts(sim, x, y, w);
     y += 62 + ecart;
 
     /* --- Déchets --- */
@@ -441,15 +412,13 @@ static void dessiner_legende(void)
         return;   /* pas la place */
     }
     icone_drone(point(x + 10, cy), C_DRONE, 0.8f, 1);
-    x += 28;
-    element_legende(&x, cy, "Drone");
-    icone_robot(point(x + 10, cy + 2), C_ROBOT, 0.8f, benne, 1.0f);
-    x += 28;
-    element_legende(&x, cy, "Robot");
-    icone_drone(point(x + 10, cy), C_DRONE_RENFORT, 0.8f, 1);
-    icone_robot(point(x + 34, cy + 2), C_ROBOT_RENFORT, 0.8f, benne, 1.0f);
+    icone_drone(point(x + 34, cy), C_DRONE_2, 0.8f, 1);
     x += 52;
-    element_legende(&x, cy, "Renforts (mode auto)");
+    element_legende(&x, cy, "Drones 1 et 2");
+    icone_robot(point(x + 10, cy + 2), C_ROBOT, 0.8f, benne, 1.0f);
+    icone_robot(point(x + 36, cy + 2), C_ROBOT_2, 0.8f, benne, 1.0f);
+    x += 54;
+    element_legende(&x, cy, "Robots 1 et 2");
     icone_technicien(point(x + 8, cy), 0.9f, 0);
     x += 24;
     element_legende(&x, cy, "Technicien");
@@ -524,10 +493,10 @@ void dessiner_menu(void)
 {
     float cx = LARGEUR_FENETRE / 2.0f, y = 296, w = 1040, x = cx - w / 2;
     int i;
-    static const char *titres[3] = {"Le drone", "Le robot", "Le technicien"};
+    static const char *titres[3] = {"Les 2 drones", "Les 2 robots", "Le technicien"};
     static const char *lignes[3][2] = {
-        {"survole la réserve et repère", "les déchets cachés."},
-        {"ramasse les déchets (3 au plus)", "et les trie : P, V et M."},
+        {"survolent la réserve et repèrent", "les déchets cachés."},
+        {"ramassent les déchets (3 chacun)", "et les trient : P, V et M."},
         {"vient chercher à pied un engin", "en panne de batterie."}
     };
 
@@ -599,8 +568,8 @@ void dessiner_bilan(const t_simulation *sim)
         nombre_c(sim->stats.nb_collectes[t], x + 700, ly, 26, C_BAT_OK);
         nombre_c(nb_dechets_en_attente_type(sim, (t_type_dechet) t), x + 860, ly, 26, C_TEXTE);
     }
-    texte_c(TextFormat("Recharges : %d     Renforts appelés : %d     Détectés : %d     Pollution : %d %% (max %d %%)",
-                       sim->stats.nb_recharges, sim->stats.nb_appels_renforts, detectes, pollution_pourcent(sim),
+    texte_c(TextFormat("Recharges : %d     Détectés : %d     Pollution : %d %% (max %d %%)",
+                       sim->stats.nb_recharges, detectes, pollution_pourcent(sim),
                        sim->pollution_max * 100 / POLLUTION_MAX), cx, y + 370, 21, 0, C_TEXTE_DOUX);
     if (sim->stats.nb_pollutions_definitives > 0) {
         int n = sim->stats.nb_pollutions_definitives;
