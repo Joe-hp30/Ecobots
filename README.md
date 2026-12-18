@@ -35,7 +35,7 @@ make graphique        # version graphique (raylib)
 make tests            # tests automatiques du moteur
 ```
 
-- Version console : agrandir la fenêtre du Terminal à au moins **125 colonnes × 29 lignes**.
+- Version console : agrandir la fenêtre du Terminal à au moins **140 colonnes × 28 lignes**.
   Quitter avec Échap (si le Terminal se comporte bizarrement après un plantage, taper `reset`).
 
 ### Version graphique sur Mac : installer raylib (une seule fois)
@@ -60,64 +60,70 @@ make tests            # tests automatiques du moteur
 
 - Obstacles naturels infranchissables : forêts denses, falaises, plans d'eau.
 - Des déchets de 3 types (plastique, verre, métal) apparaissent au hasard et restent invisibles
-  tant que le drone ne les a pas détectés : il doit passer sur leur case ou sur une des 8 voisines.
-  L'apparition s'équilibre toute seule : rapide quand il y a moins de 4 déchets au sol, de plus en plus
-  rare ensuite, et plus aucune au-delà de 12. Un nouveau déchet apparaît de préférence loin des autres.
-- **Pollution** : chaque déchet resté plus de 20 s au sol « vaut » 10 % de pollution. La jauge monte vers ce
-  total (10 % en 30 s) et redescend dès qu'on ramasse (10 % en 20 s). Alertes à 50 % et 80 %.
-  Dans la version graphique, la réserve se ternit, les arbres jaunissent, l'eau devient trouble, une tache
-  de terre morte et de la fumée apparaissent autour des vieux déchets.
-- **Mode automatique** (touche A, ou bouton « Mode auto » dans le panneau) : le drone part scanner les zones qu'il n'a pas vues depuis longtemps,
-  le robot ramasse le déchet repéré le plus proche et va le trier ; tous deux rentrent se recharger à temps.
-  On peut toujours cliquer pour donner un ordre.
-- **Sons** (version graphique) : détection, ramassage, tri, recharge, panne, trajet refusé, alerte pollution.
-  Ils sont fabriqués par le programme (aucun fichier audio). Touche M pour couper le son.
-- Trajet au clic : l'engin prend le plus court chemin **sans passer** sur une station ni un centre de tri
-  (sauf si c'est la destination). Le clic est refusé si la batterie ne suffit pas pour arriver.
-- Le robot ramasse les déchets détectés en passant dessus (**3** au maximum, tous types confondus).
+  tant qu'un drone ne les a pas détectés : il doit passer sur leur case ou sur une des 8 voisines.
+  4 déchets cachés au départ, puis un nouveau toutes les 10 s environ, plus 1 s par déchet déjà au sol
+  (au plus 10 au sol). Un nouveau déchet apparaît de préférence loin des autres.
+- Les **robots** ramassent les déchets détectés en passant dessus (**3** au maximum, tous types confondus).
   Chaque centre de tri (`P`, `V`, `M`) n'accepte qu'un seul type : il faut trier.
-- **Batteries** (en %) : le drone use 2 % par case ; le robot 1 % à vide, plus 1 % par déchet porté.
-  En arrivant sur une station de recharge, l'engin s'immobilise jusqu'à remonter à 100 % : **5 secondes**
-  si sa batterie est vide, moins s'il lui en reste (2,5 s à 50 %, 0,5 s à 90 %).
+- **Batteries** (en %) : un drone use 2 % par case ; un robot 1 % à vide, plus 1 % par déchet porté.
+  Sur une station de recharge, l'engin s'immobilise jusqu'à 100 % : **5 secondes** si sa batterie est vide,
+  moins s'il lui en reste (2,5 s à 50 %).
 - **Panne** : à 0 %, l'engin s'arrête sur place. Le technicien (un seul) quitte sa maison, va le chercher
-  à pied en contournant les obstacles, le porte jusqu'à la station la plus proche, puis rentre chez lui.
-  S'il y a deux pannes, il les traite l'une après l'autre.
+  à pied, le porte jusqu'à la station la plus proche, puis rentre chez lui.
+- **Pollution** : un déchet resté plus de 30 s au sol « vaut » 10 % de pollution. La jauge monte vers ce
+  total et redescend quand on ramasse. Alertes à 50 % et 80 %. Un déchet oublié **2 minutes** abîme la
+  réserve pour de bon : +5 % de pollution qui ne redescendront jamais.
+- **Mode manuel** : on pilote un engin à la fois (Tab pour passer au suivant). Version graphique : un clic
+  sur une case y envoie l'engin par le plus court chemin (refusé si la batterie ne suffit pas).
+- **Mode automatique** (touche A) : les 4 engins se pilotent seuls. Les drones scannent les zones qu'ils
+  n'ont pas vues depuis longtemps, loin l'un de l'autre ; les robots ramassent les déchets repérés (jamais
+  le même) et vont les trier ; tous rentrent se recharger à temps. Après une flèche ou un clic, le pilote
+  automatique laisse cet engin au joueur pendant 5 s.
+- **Réserve aléatoire** (extension E1) : chaque partie tire une nouvelle réserve, vérifiée (proportions
+  d'obstacles, bâtiments écartés, tout accessible, une station toujours à moins de 20 cases).
+  La réserve fixe reste disponible (touche F au menu graphique, choix 2 en console).
 
 ## Commandes
 
 | Action | Console | Graphique |
 | --- | --- | --- |
-| Envoyer l'engin piloté sur une case (plus court chemin) | clic gauche | clic gauche |
+| Envoyer l'engin piloté sur une case (plus court chemin) | — | clic gauche |
 | Avancer d'une case | flèches ou Z Q S D | flèches ou Z Q S D |
 | Engin suivant (drone 1, robot 1, drone 2, robot 2) | Tab | Tab |
+| Mode automatique (oui / non) | A | A, ou bouton du panneau |
 | Terminer et voir le bilan | Échap | Échap |
+| Changer de vue (Factorio / classique) | — | V |
+| Couper / remettre le son | — | M, ou bouton du panneau |
 | Plein écran / fenêtre | — | F11 |
-| Zoomer / dézoomer la carte | — | Molette |
-| Déplacer la vue | — | Clic droit maintenu (ou clic sur la mini-carte) |
-| Revenir sur l'engin piloté | — | Espace |
-| Changer de vue (Factorio / carte entière) | — | V |
-| Mode automatique (oui / non) | A | A |
-| Couper / remettre le son | — | M |
 
-Légende console : `D` drone · `R` robot · `@` technicien · `H` maison · `p` `v` `m` déchets ·
+Légende console : `D` `d` drones · `R` `r` robots · `@` technicien · `H` maison · `p` `v` `m` déchets ·
 `P` `V` `M` centres de tri · `+` station · `#` forêt · `^` falaise · `~` eau · `x` destination.
 Fond rouge = en panne, fond vert = en recharge.
 
-Version graphique : vue « à la Factorio » par défaut — la caméra suit l'engin piloté, le terrain est
-dessiné avec des formes naturelles (lacs, forêts, montagnes en relief) et une mini-carte montre toute la
-réserve. La touche V revient à l'ancienne vue (carte entière, case par case). Le jeu démarre en plein écran (F11 pour passer en fenêtre redimensionnable),
-la carte prend toute la place disponible. Anneau blanc = engin piloté, anneau vert = recharge en cours, anneau rouge = panne.
+Version graphique : vue « à la Factorio » par défaut (terrain aux formes naturelles, relief, ombres) ;
+la touche V passe à la vue classique, case par case. Le jeu démarre en plein écran (F11 : fenêtre).
+Dans la version graphique, la réserve se ternit avec la pollution (arbres jaunis, eau trouble, fumée
+autour des vieux déchets), et des sons accompagnent les événements (fabriqués par le programme).
 
 ## Organisation du dépôt
 
 ```
 Ecobots/
-├── simulation.h/.c       moteur : données et règles (aucun affichage, aucune saisie)
-├── main.c                version console : boucle temps réel saisie → moteur → affichage
-├── affichage.h/.c        version console : affichage (codes couleur ANSI)
-├── saisie.h/.c           version console : clavier et souris (Windows / macOS / Linux)
+├── simulation.h          moteur : toutes les données (structures) et les prototypes
+├── simulation.c          moteur : cases, plus courts chemins, engins, batteries, technicien, temps
+├── dechets.c             moteur : déchets (apparition, détection, ramassage, tri) et pollution
+├── pilote_auto.c         moteur : mode automatique des 4 engins
+├── carte.c               moteur : réserve fixe et réserve aléatoire (extension E1)
+├── main.c                version console : menu et boucle temps réel saisie → moteur → affichage
+├── affichage.h/.c        version console : affichage de la réserve, du panneau et du bilan
+├── saisie.h/.c           version console : clavier avec kbhit() et getch()
+├── affichage_console.h/.c module du cours (gotoxy, text_color, kbhit, getch...) pour Windows et Mac
 ├── main_raylib.c         version graphique : fenêtre, boucle, clavier et souris (raylib)
-├── affichage_raylib.h/.c version graphique : dessin de la réserve et du panneau (raylib)
+├── affichage_raylib.h/.c version graphique : bandeau, panneau, menu et bilan
+├── vue_monde.c           version graphique : vue « Factorio » de la réserve
+├── vue_classique.c       version graphique : vue classique, case par case (touche V)
+├── raylib_outils.h/.c    version graphique : couleurs, polices, petites fonctions de dessin
+├── son.h/.c              version graphique : sons fabriqués par le programme
 ├── polices.h             police Poppins intégrée au programme (fichier généré, licence dans docs/polices)
 ├── tests.c               tests automatiques du moteur
 ├── Makefile              compilation macOS / Linux
@@ -125,8 +131,8 @@ Ecobots/
 └── docs/                 guide d'installation Windows, rendu de mi-parcours, captures
 ```
 
-Les deux versions partagent **exactement le même moteur** `simulation.c` : seuls l'affichage et la saisie
-changent, comme le demande le sujet (séparation moteur / IHM).
+Les deux versions partagent **exactement le même moteur** (`simulation.c`, `dechets.c`, `pilote_auto.c`,
+`carte.c`) : seuls l'affichage et la saisie changent, comme le demande le sujet (séparation moteur / IHM).
 
 ## Répartition
 
@@ -139,15 +145,15 @@ changent, comme le demande le sujet (séparation moteur / IHM).
 
 ## Avancement
 
-- [x] Jeu de base : affichage, pilotage du drone et du robot, détection sur 9 cases,
-      apparition aléatoire, ramassage, dépôt, panneau d'infos, bilan
+- [x] Jeu de base : affichage, pilotage, détection sur 9 cases, apparition aléatoire, ramassage, tri, bilan
 - [x] Obstacles naturels variés : forêts, falaises, plans d'eau
-- [x] Temps réel et déplacement au clic (plus court chemin)
+- [x] Mode manuel et mode automatique ; 2 drones et 2 robots qui coopèrent
+- [x] Extension E1 : génération aléatoire de la réserve
 - [x] Extension E2 : types de déchets, centres de tri, statistiques par type
-- [x] Extension E3 : batteries, recharge (5 s si vide, moins sinon), pannes et technicien
+- [x] Extension E3 : batteries, recharge, pannes et technicien
+- [x] Extension E4 : optimisation des déplacements (plus courts chemins, mode automatique)
 - [x] Mode graphique raylib
 - [x] Tests automatiques du moteur (`make tests`)
-- [ ] Extension E1 : génération aléatoire de la réserve
 
 ## Travailler avec Git
 

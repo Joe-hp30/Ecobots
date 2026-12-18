@@ -493,10 +493,10 @@ void dessiner_menu(void)
 {
     float cx = LARGEUR_FENETRE / 2.0f, y = 296, w = 1040, x = cx - w / 2;
     int i;
-    static const char *titres[3] = {"Le drone", "Le robot", "Le technicien"};
+    static const char *titres[3] = {"Les 2 drones", "Les 2 robots", "Le technicien"};
     static const char *lignes[3][2] = {
-        {"survole la réserve et repère", "les déchets cachés."},
-        {"ramasse les déchets (3 au plus)", "et les trie : P, V et M."},
+        {"survolent la réserve et repèrent", "les déchets cachés."},
+        {"ramassent les déchets (3 chacun)", "et les trient : P, V et M."},
         {"vient chercher à pied un engin", "en panne de batterie."}
     };
 

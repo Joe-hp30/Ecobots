@@ -7,7 +7,7 @@ set(CMAKE_C_STANDARD 99)
 set(MOTEUR simulation.c dechets.c pilote_auto.c carte.c)
 
 # ---------- Version console ----------
-add_executable(ecobots main.c ${MOTEUR} affichage.c saisie.c)
+add_executable(ecobots main.c ${MOTEUR} affichage.c affichage_console.c saisie.c)
 
 # ---------- Tests du moteur (pas besoin de l'IHM) ----------
 add_executable(tests_moteur tests.c ${MOTEUR})

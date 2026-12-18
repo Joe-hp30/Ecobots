@@ -64,14 +64,14 @@ Le dossier `Documents\Ecobots` est créé avec tout le projet.
 
 ### Étape 6 — Lancer la version console
 
-La fenêtre « Run » de CLion n'est pas une vraie console : les flèches et la souris n'y marchent pas.
+La fenêtre « Run » de CLion n'est pas une vraie console : les flèches n'y marchent pas.
 Après l'avoir compilée une fois avec ▶, la lancer depuis l'onglet **Terminal** de CLion (en bas) :
 
 ```
 cmake-build-debug\ecobots.exe
 ```
 
-Agrandir la fenêtre à au moins 125 colonnes pour voir tout le panneau.
+Agrandir la fenêtre à au moins 140 colonnes pour voir tout le panneau.
 
 ### Étape 7 — Premier envoi sur GitHub
 

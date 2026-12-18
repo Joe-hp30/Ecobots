@@ -1,83 +1,65 @@
 /*
- * affichage.c — Tous les affichages du programme (partie IHM)
+ * affichage.c — Tous les affichages de la version console (partie IHM)
  *
- * Utilise les codes couleur ANSI, qui marchent dans le Terminal macOS, sous Linux
- * et dans la console Windows 10/11. Sous Windows, on pourra remplacer effacer_ecran()
- * et changer_couleur() par les fonctions du module affichage_console.h vu en cours,
- * sans rien changer d'autre dans le programme.
+ * Utilise le module affichage_console du cours : clrscr() efface l'écran, gotoxy() place le curseur,
+ * set_color() choisit la couleur du texte et du fond.
  *
  * Pendant la simulation, l'écran est redessiné 10 fois par seconde : on replace le curseur
- * en haut à gauche et on réécrit par-dessus (sans tout effacer), pour éviter le clignotement.
+ * en haut à gauche avec gotoxy(0, 0) et on réécrit par-dessus (sans tout effacer), pour éviter
+ * le clignotement. Chaque ligne a toujours la même largeur, pour recouvrir l'image précédente.
  */
 
 #include <stdio.h>
+#include "affichage_console.h"
 #include "affichage.h"
 
-#ifdef _WIN32
-#include <windows.h>
-#endif
+#define LARGEUR_PANNEAU 56   /* largeur des lignes du panneau d'infos, à droite de la grille */
 
-#define LARGEUR_CASE 2   /* chaque case occupe 2 colonnes à l'écran */
+/* Un symbole = une lettre, une couleur de texte et une couleur de fond */
+typedef struct {
+    char lettre;
+    int texte;
+    int fond;
+} t_symbole;
 
-/* Codes couleur ANSI */
-#define DEFAUT          "\033[0m"
-#define C_DRONE         "\033[1;97;44m"   /* blanc sur bleu    */
-#define C_ROBOT         "\033[1;30;47m"   /* noir sur blanc    */
-#define C_PANNE         "\033[1;97;41m"   /* blanc sur rouge   */
-#define C_RECHARGE      "\033[1;30;42m"   /* noir sur vert     */
-#define C_TECH          "\033[1;97m"      /* blanc gras        */
-#define C_MAISON        "\033[1;97;100m"  /* blanc sur gris    */
-#define C_FORET         "\033[32m"        /* vert              */
-#define C_FALAISE       "\033[37m"        /* gris clair        */
-#define C_EAU           "\033[34m"        /* bleu              */
-#define C_STATION       "\033[1;92m"      /* vert vif          */
-#define C_LIBRE         "\033[90m"        /* gris foncé        */
-#define C_DESTINATION   "\033[1;96m"      /* cyan vif          */
-#define C_ALERTE        "\033[1;31m"      /* rouge             */
-#define FIN_LIGNE       "\033[K\n"        /* efface la fin de la ligne puis passe à la suivante */
+static const t_symbole S_LIBRE = {'.', DARKGRAY, BLACK};
+static const t_symbole S_FORET = {'#', GREEN, BLACK};
+static const t_symbole S_FALAISE = {'^', LIGHTGRAY, BLACK};
+static const t_symbole S_EAU = {'~', LIGHTBLUE, BLACK};
+static const t_symbole S_STATION = {'+', LIGHTGREEN, BLACK};
+static const t_symbole S_MAISON = {'H', WHITE, DARKGRAY};
+static const t_symbole S_DESTINATION = {'x', LIGHTCYAN, BLACK};
+static const t_symbole S_DECHET[NB_TYPES_DECHETS] = {{'p', YELLOW, BLACK}, {'v', LIGHTCYAN, BLACK},
+                                                     {'m', LIGHTMAGENTA, BLACK}};
+static const t_symbole S_CENTRE[NB_TYPES_DECHETS] = {{'P', BLACK, YELLOW}, {'V', BLACK, CYAN},
+                                                     {'M', BLACK, MAGENTA}};
+static const char LETTRE_ENGIN[NB_ENGINS] = {'D', 'R', 'd', 'r'};   /* majuscule : n° 1, minuscule : n° 2 */
 
-/* Couleurs par type de déchet : lettre du déchet, puis centre de tri */
-static const char *C_DECHET[NB_TYPES_DECHETS] = {"\033[1;93m", "\033[1;96m", "\033[1;95m"};
-static const char *C_CENTRE[NB_TYPES_DECHETS] = {"\033[1;30;43m", "\033[1;30;46m", "\033[1;30;45m"};
-static const char LETTRE_DECHET[NB_TYPES_DECHETS] = {'p', 'v', 'm'};
-static const char LETTRE_CENTRE[NB_TYPES_DECHETS] = {'P', 'V', 'M'};
-
-static void effacer_ecran(void)
+/* Écrit un symbole en couleur suivi d'une espace (une case = 2 colonnes), puis remet les couleurs normales */
+static void symbole(t_symbole s)
 {
-    printf("\033[H\033[2J");
+    set_color(s.texte, s.fond);
+    printf("%c", s.lettre);
+    set_color(WHITE, BLACK);
+    printf(" ");
 }
 
-static void changer_couleur(const char *code)
+/* Écrit un texte en couleur, puis remet la couleur normale */
+static void texte_couleur(const char *texte, int couleur)
 {
-    printf("%s", code);
-}
-
-/* Écrit un symbole en couleur suivi d'une espace (une case = 2 colonnes) */
-static void symbole(const char *couleur, char c)
-{
-    printf("%s%c%s ", couleur, c, DEFAUT);
+    text_color(couleur);
+    printf("%s", texte);
+    text_color(WHITE);
 }
 
 void affichage_initialiser(void)
 {
-    static char tampon[65536];
-
-    /* Gros tampon : chaque image est envoyée d'un bloc, donc sans scintillement */
-    setvbuf(stdout, tampon, _IOFBF, sizeof(tampon));
-#ifdef _WIN32
-    {
-        HANDLE console = GetStdHandle(STD_OUTPUT_HANDLE);
-        DWORD mode = 0;
-        if (GetConsoleMode(console, &mode)) {
-            SetConsoleMode(console, mode | 0x0004 /* ENABLE_VIRTUAL_TERMINAL_PROCESSING */);
-        }
-    }
-#endif
+    hide_cursor();
 }
 
 void afficher_menu(void)
 {
-    effacer_ecran();
+    clrscr();
     printf("=========================================\n");
     printf("   ECOBOTS - Protection d'une reserve\n");
     printf("=========================================\n\n");
@@ -91,7 +73,7 @@ void afficher_menu(void)
 
 void afficher_regles(void)
 {
-    effacer_ecran();
+    clrscr();
     printf("REGLES\n\n");
     printf("- Des dechets de 3 types (plastique, verre, metal) apparaissent au hasard, invisibles.\n");
     printf("- Le drone detecte un dechet s'il passe sur sa case ou sur une des 8 cases voisines.\n");
@@ -111,51 +93,38 @@ void afficher_regles(void)
     printf("  la reserve est abimee pour de bon : +%d %% de pollution qui ne redescendront jamais.\n\n",
            POLLUTION_DEFINITIVE_PAR_DECHET * 100 / POLLUTION_MAX);
     printf("COMMANDES\n\n");
-    printf("  Clic gauche        : envoyer l'engin pilote sur la case (plus court chemin)\n");
     printf("  Fleches ou Z Q S D : avancer d'une case\n");
-    printf("  Tab                : passer du drone au robot\n");
+    printf("  Tab                : passer a l'engin suivant\n");
     printf("  A                  : mode automatique (oui / non)\n");
     printf("  Echap              : terminer la simulation\n\n");
-    printf("Agrandissez la fenetre a au moins 125 colonnes x 23 lignes.\n\n");
+    printf("Agrandissez la fenetre a au moins 140 colonnes x 28 lignes.\n\n");
     printf("Appuyez sur une touche pour revenir au menu...");
     fflush(stdout);
 }
 
 void preparer_ecran_simulation(void)
 {
-    effacer_ecran();
+    clrscr();
     fflush(stdout);
 }
 
-int ecran_vers_case(int x, int y, t_position *p)
+/* Symbole d'un engin : bleu pour un drone, blanc pour un robot ; vert en recharge, rouge en panne */
+static t_symbole symbole_engin(const t_simulation *sim, int k)
 {
-    p->lig = y;
-    p->col = x / LARGEUR_CASE;
-    return est_dans_grille(p->lig, p->col);
-}
+    t_symbole s = {LETTRE_ENGIN[k], WHITE, BLUE};
 
-/* Couleur d'un engin selon son état : sa couleur normale, vert en recharge, rouge en panne */
-static const char *couleur_engin(const t_engin *engin, const char *couleur_normale)
-{
-    if (engin->etat == OPERATIONNEL) {
-        return couleur_normale;
+    if (!est_un_drone(&sim->engins[k])) {
+        s.texte = BLACK;
+        s.fond = LIGHTGRAY;
     }
-    if (engin->etat == EN_RECHARGE) {
-        return C_RECHARGE;
+    if (sim->engins[k].etat == EN_RECHARGE) {
+        s.texte = BLACK;
+        s.fond = GREEN;
+    } else if (sim->engins[k].etat != OPERATIONNEL) {
+        s.texte = WHITE;
+        s.fond = RED;
     }
-    return C_PANNE;
-}
-
-/* Lettre de chaque engin : majuscule pour le n° 1, minuscule pour le n° 2 */
-static const char LETTRE_ENGIN[NB_ENGINS] = {'D', 'R', 'd', 'r'};
-
-/* Couleur de base : bleu pour un drone, orange pour un robot */
-static const char *couleur_si_drone(const t_engin *engin)
-{
-    if (est_un_drone(engin)) {
-        return C_DRONE;
-    }
-    return C_ROBOT;
+    return s;
 }
 
 /* Indice du premier engin sur la case "ici", ou -1 s'il n'y en a pas */
@@ -185,31 +154,29 @@ static void afficher_case(const t_simulation *sim, int lig, int col)
     ici.lig = lig;
     ici.col = col;
     if (tech->etat != A_LA_MAISON && meme_position(tech->pos, ici)) {
+        t_symbole technicien = {'@', WHITE, BLACK};
         if (tech->etat == RAMENE) {
-            symbole(C_PANNE, '@');
-        } else {
-            symbole(C_TECH, '@');
+            technicien.fond = RED;   /* il porte un engin en panne */
         }
+        symbole(technicien);
     } else if (meme_position(pilote->pos, ici)) {
-        /* l'engin piloté passe devant les autres s'ils sont sur la même case */
-        symbole(couleur_engin(pilote, couleur_si_drone(pilote)), LETTRE_ENGIN[sim->engin_actif]);
+        symbole(symbole_engin(sim, sim->engin_actif));   /* l'engin piloté passe devant les autres */
     } else if (engin_ici(sim, ici) != -1) {
-        int k = engin_ici(sim, ici);
-        symbole(couleur_engin(&e[k], couleur_si_drone(&e[k])), LETTRE_ENGIN[k]);
+        symbole(symbole_engin(sim, engin_ici(sim, ici)));
     } else if (pilote->a_destination && meme_position(pilote->destination, ici)) {
-        symbole(C_DESTINATION, 'x');
+        symbole(S_DESTINATION);
     } else if (dechet_visible) {
-        symbole(C_DECHET[sim->dechets[i].type], LETTRE_DECHET[sim->dechets[i].type]);
+        symbole(S_DECHET[sim->dechets[i].type]);
     } else if (est_centre(terrain)) {
-        symbole(C_CENTRE[type_du_centre(terrain)], LETTRE_CENTRE[type_du_centre(terrain)]);
+        symbole(S_CENTRE[type_du_centre(terrain)]);
     } else {
         switch (terrain) {
-            case FORET:   symbole(C_FORET, '#'); break;
-            case FALAISE: symbole(C_FALAISE, '^'); break;
-            case EAU:     symbole(C_EAU, '~'); break;
-            case STATION: symbole(C_STATION, '+'); break;
-            case MAISON:  symbole(C_MAISON, 'H'); break;
-            default:      symbole(C_LIBRE, '.'); break;
+            case FORET:   symbole(S_FORET); break;
+            case FALAISE: symbole(S_FALAISE); break;
+            case EAU:     symbole(S_EAU); break;
+            case STATION: symbole(S_STATION); break;
+            case MAISON:  symbole(S_MAISON); break;
+            default:      symbole(S_LIBRE); break;
         }
     }
 }
@@ -221,14 +188,19 @@ static void afficher_jauge(int batterie)
 
     printf("[");
     if (batterie <= SEUIL_BATTERIE_FAIBLE) {
-        changer_couleur(C_ALERTE);
+        text_color(LIGHTRED);
     } else {
-        changer_couleur(C_STATION);
+        text_color(LIGHTGREEN);
     }
     for (i = 0; i < 10; i++) {
-        printf("%c", i < pleins ? '|' : ' ');
+        if (i < pleins) {
+            printf("|");
+        } else {
+            printf(" ");
+        }
     }
-    printf("%s] %3d %%", DEFAUT, batterie);
+    text_color(WHITE);
+    printf("] %3d %%", batterie);
 }
 
 static void afficher_etat_engin(const t_engin *engin)
@@ -239,14 +211,17 @@ static void afficher_etat_engin(const t_engin *engin)
             break;
         case EN_RECHARGE:
             afficher_jauge(engin->batterie);
-            printf(" %srecharge %d s%s", C_STATION,
-                   (engin->temps_recharge + TICKS_PAR_SECONDE - 1) / TICKS_PAR_SECONDE, DEFAUT);
+            text_color(LIGHTGREEN);
+            printf(" recharge %d s", (engin->temps_recharge + TICKS_PAR_SECONDE - 1) / TICKS_PAR_SECONDE);
+            text_color(WHITE);
             break;
         case EN_PANNE:
-            printf("%sEN PANNE%s - attend le technicien", C_ALERTE, DEFAUT);
+            texte_couleur("EN PANNE", LIGHTRED);
+            printf(" - attend le technicien");
             break;
         default:
-            printf("%sEN PANNE%s - porte par le technicien", C_ALERTE, DEFAUT);
+            texte_couleur("EN PANNE", LIGHTRED);
+            printf(" - porte par le technicien");
             break;
     }
 }
@@ -272,85 +247,117 @@ static void afficher_etat_technicien(const t_simulation *sim)
     }
 }
 
-/* Ligne "type de déchet" du tableau de statistiques */
-static void afficher_ligne_type(const t_simulation *sim, t_type_dechet t)
+/* Contenu de la benne d'un robot : p1 v0 m2 (3/3) */
+static void afficher_benne(const t_engin *robot)
 {
-    printf("%s%c%s %-9s  %8d  %5d  %6d", C_DECHET[t], LETTRE_DECHET[t], DEFAUT, nom_type_dechet((t_type_dechet) t),
-           sim->stats.nb_detectes[t], sim->stats.nb_collectes[t], nb_dechets_en_attente_type(sim, t));
+    int t;
+
+    for (t = 0; t < NB_TYPES_DECHETS; t++) {
+        text_color(S_DECHET[t].texte);
+        printf("%c", S_DECHET[t].lettre);
+        text_color(WHITE);
+        printf("%d ", robot->charge[t]);
+    }
+    printf("(%d/%d)", charge_totale(robot), CAPACITE_ROBOT);
 }
 
 /* Affiche la ligne numéro "ligne" du panneau d'infos, à droite de la grille */
 static void afficher_ligne_panneau(const t_simulation *sim, int ligne)
 {
     const t_engin *e = sim->engins;
-    int secondes = sim->stats.nb_ticks / TICKS_PAR_SECONDE;
+    int t, secondes = sim->stats.nb_ticks / TICKS_PAR_SECONDE;
 
-    printf("  ");
     switch (ligne) {
         case 0:
-            printf("Temps %02d:%02d    Pilote : %s", secondes / 60, secondes % 60,
-                   nom_engin(&e[sim->engin_actif]));
+            printf("Temps %02d:%02d    Pilote : %s", secondes / 60, secondes % 60, nom_engin(&e[sim->engin_actif]));
             break;
         case 1:  printf("Drone 1 (D)  "); afficher_etat_engin(&e[DRONE]); break;
         case 2:  printf("Drone 2 (d)  "); afficher_etat_engin(&e[DRONE_2]); break;
         case 3:  printf("Robot 1 (R)  "); afficher_etat_engin(&e[ROBOT]); break;
         case 4:  printf("Robot 2 (r)  "); afficher_etat_engin(&e[ROBOT_2]); break;
         case 5:
-            printf("Bennes : R %sp%s%d %sv%s%d %sm%s%d (%d/%d)   r %sp%s%d %sv%s%d %sm%s%d (%d/%d)",
-                   C_DECHET[PLASTIQUE], DEFAUT, e[ROBOT].charge[PLASTIQUE],
-                   C_DECHET[VERRE], DEFAUT, e[ROBOT].charge[VERRE],
-                   C_DECHET[METAL], DEFAUT, e[ROBOT].charge[METAL], charge_totale(&e[ROBOT]), CAPACITE_ROBOT,
-                   C_DECHET[PLASTIQUE], DEFAUT, e[ROBOT_2].charge[PLASTIQUE],
-                   C_DECHET[VERRE], DEFAUT, e[ROBOT_2].charge[VERRE],
-                   C_DECHET[METAL], DEFAUT, e[ROBOT_2].charge[METAL], charge_totale(&e[ROBOT_2]), CAPACITE_ROBOT);
+            printf("Bennes : R ");
+            afficher_benne(&e[ROBOT]);
+            printf("   r ");
+            afficher_benne(&e[ROBOT_2]);
             break;
         case 6:  printf("Technicien : "); afficher_etat_technicien(sim); break;
         case 8:  printf("             detectes  tries  au sol"); break;
-        case 9:  afficher_ligne_type(sim, PLASTIQUE); break;
-        case 10: afficher_ligne_type(sim, VERRE); break;
-        case 11: afficher_ligne_type(sim, METAL); break;
+        case 9:
+        case 10:
+        case 11:   /* une ligne par type de déchet */
+            t = ligne - 9;
+            symbole(S_DECHET[t]);
+            printf("%-9s  %8d  %5d  %6d", nom_type_dechet((t_type_dechet) t), sim->stats.nb_detectes[t],
+                   sim->stats.nb_collectes[t], nb_dechets_en_attente_type(sim, (t_type_dechet) t));
+            break;
         case 12: printf("Pannes : %d   Recharges : %d", sim->stats.nb_pannes, sim->stats.nb_recharges); break;
         case 13:
             printf("Pollution : %3d %%", pollution_pourcent(sim));
             if (sim->pollution_definitive > 0) {
-                printf(" (dont %s%d %% definitifs%s)", C_ALERTE, pollution_definitive_pourcent(sim), DEFAUT);
+                printf(" (dont ");
+                text_color(LIGHTRED);
+                printf("%d %% definitifs", pollution_definitive_pourcent(sim));
+                text_color(WHITE);
+                printf(")");
             }
             if (sim->mode_auto) {
                 printf("   (mode auto)");
             }
             break;
-        case 14: printf("Clic gauche : y envoyer l'engin"); break;
         case 15: printf("Fleches/ZQSD : avancer d'une case"); break;
         case 16: printf("Tab : changer d'engin   Echap : quitter"); break;
         case 17: printf("A : mode automatique (oui / non)"); break;
         case 18:
-            printf("%sP%s %sV%s %sM%s centres de tri   %s+%s station",
-                   C_CENTRE[PLASTIQUE], DEFAUT, C_CENTRE[VERRE], DEFAUT, C_CENTRE[METAL], DEFAUT,
-                   C_STATION, DEFAUT);
+            for (t = 0; t < NB_TYPES_DECHETS; t++) {
+                symbole(S_CENTRE[t]);
+            }
+            printf("centres de tri   ");
+            symbole(S_STATION);
+            printf("station");
             break;
         case 19:
-            printf("%sH%s maison  %s@%s technicien  %s#%s foret %s^%s falaise %s~%s eau",
-                   C_MAISON, DEFAUT, C_TECH, DEFAUT, C_FORET, DEFAUT, C_FALAISE, DEFAUT, C_EAU, DEFAUT);
+            symbole(S_MAISON);
+            printf("maison   ");
+            symbole(S_FORET);
+            printf("foret   ");
+            symbole(S_FALAISE);
+            printf("falaise   ");
+            symbole(S_EAU);
+            printf("eau");
             break;
         default:
             break;
     }
 }
 
+/* Efface une zone de "largeur" caractères en (x, y) en y écrivant des espaces */
+static void effacer_zone(int x, int y, int largeur)
+{
+    int i;
+
+    gotoxy(x, y);
+    for (i = 0; i < largeur; i++) {
+        printf(" ");
+    }
+}
+
 void afficher_simulation(const t_simulation *sim)
 {
-    int lig, col;
+    int lig, col, x_panneau = 2 * NB_COLONNES + 2;   /* une case = 2 colonnes, puis 2 espaces */
 
-    printf("\033[H");   /* curseur en haut à gauche : on dessine par-dessus l'image précédente */
     for (lig = 0; lig < NB_LIGNES; lig++) {
+        gotoxy(0, lig);
         for (col = 0; col < NB_COLONNES; col++) {
             afficher_case(sim, lig, col);
         }
-        afficher_ligne_panneau(sim, lig);
-        printf(FIN_LIGNE);
+        effacer_zone(x_panneau, lig, LARGEUR_PANNEAU);   /* on efface l'ancienne ligne du panneau... */
+        gotoxy(x_panneau, lig);
+        afficher_ligne_panneau(sim, lig);                /* ...et on écrit la nouvelle */
     }
-    printf(FIN_LIGNE);
-    printf("> %s" FIN_LIGNE, sim->message);
+    effacer_zone(0, NB_LIGNES + 1, TAILLE_MESSAGE + 2);
+    gotoxy(0, NB_LIGNES + 1);
+    printf("> %s", sim->message);
     fflush(stdout);
 }
 
@@ -358,7 +365,7 @@ void afficher_bilan(const t_simulation *sim)
 {
     int t, secondes = sim->stats.nb_ticks / TICKS_PAR_SECONDE;
 
-    effacer_ecran();
+    clrscr();
     printf("=========== BILAN DE LA SIMULATION ===========\n\n");
     printf("  Duree                    : %02d:%02d\n", secondes / 60, secondes % 60);
     printf("  Dechets apparus          : %d\n\n", sim->stats.nb_apparus);
@@ -369,7 +376,7 @@ void afficher_bilan(const t_simulation *sim)
     }
     printf("\n  Recharges                : %d\n", sim->stats.nb_recharges);
     printf("  Pannes de batterie       : %d\n", sim->stats.nb_pannes);
-    printf("  Dechets dans le robot    : %d\n", charge_totale(&sim->engins[ROBOT]));
+    printf("  Dechets dans les robots  : %d\n", charge_totale(&sim->engins[ROBOT]) + charge_totale(&sim->engins[ROBOT_2]));
     printf("  Pollution finale / max   : %d %% / %d %%\n", pollution_pourcent(sim),
            sim->pollution_max * 100 / POLLUTION_MAX);
     printf("  Dechets oublies (2 min)  : %d, soit %d %% de pollution definitive\n\n",
@@ -380,7 +387,8 @@ void afficher_bilan(const t_simulation *sim)
 
 void afficher_au_revoir(void)
 {
-    effacer_ecran();
+    clrscr();
+    show_cursor();
     printf("Merci d'avoir protege la reserve. A bientot !\n");
     fflush(stdout);
 }

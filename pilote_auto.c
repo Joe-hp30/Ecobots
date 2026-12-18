@@ -286,72 +286,91 @@ static void piloter_drone(t_simulation *sim, t_engin *d, const t_engin *autre,
 
 /* ---------- Robot ---------- */
 
-/* r : le robot à piloter ; autre : l'autre robot (pour ne pas viser le même déchet) */
+/* Un objectif possible pour un robot : un déchet à ramasser ou un centre de tri où vider sa benne */
+typedef struct {
+    t_position pos;
+    int score;          /* plus il est petit, plus l'objectif est intéressant */
+    int charge_apres;   /* déchets dans la benne une fois l'objectif atteint */
+    int essaye;         /* 1 : déjà essayé (pas faisable avec la batterie) */
+} t_objectif;
+
+/* r : le robot à piloter ; autre : l'autre robot (pour ne pas viser le même déchet).
+ * On fait la liste des objectifs, puis on essaie le meilleur ; s'il n'est pas faisable avec la
+ * batterie, le suivant, etc. (recherche du minimum dans un tableau, répétée). */
 static void piloter_robot(t_simulation *sim, t_engin *r, const t_engin *autre,
                           int dist_station[NB_LIGNES][NB_COLONNES])
 {
     int d_engin[NB_LIGNES][NB_COLONNES];
+    t_objectif obj[MAX_DECHETS + 3 * NB_CENTRES_PAR_TYPE + 10];
     int charge = charge_totale(r);
-    int i, l, c, score, age;
-    int dechet_trouve = 0, score_dechet = 0, centre_trouve = 0, distance_centre = 0;
-    t_position dechet = r->pos, centre = r->pos;
+    int i, l, c, n = 0, age, prudent, meilleur;
 
     if (r->etat != OPERATIONNEL || r->a_destination || r->reprise_en_main > 0) {
         return;   /* occupé, ou le joueur vient de le piloter lui-même */
     }
     calculer_distances(sim, r->pos, 0, d_engin);
 
-    /* Le déchet repéré le plus intéressant (s'il reste de la place dans la benne) :
-     * le plus proche, mais un vieux déchet "se rapproche" jusqu'à URGENCE_MAX cases */
+    /* Les déchets repérés (s'il reste de la place dans la benne) : le plus proche est le meilleur,
+     * mais un vieux déchet "se rapproche" jusqu'à URGENCE_MAX cases, et une benne déjà chargée
+     * les "éloigne" (le robot préfère alors aller la vider) */
     for (i = 0; i < sim->nb_dechets && charge < CAPACITE_ROBOT; i++) {
         t_position p = sim->dechets[i].pos;
         if (!sim->dechets[i].actif || !sim->dechets[i].detecte || d_engin[p.lig][p.col] <= 0) {
             continue;
         }
-        if (autre != NULL && autre->a_destination && meme_position(autre->destination, p)) {
+        if (autre->a_destination && meme_position(autre->destination, p)) {
             continue;   /* l'autre robot y va déjà */
         }
         age = sim->dechets[i].age;
         if (age > DELAI_POLLUTION_DEFINITIVE) {
             age = DELAI_POLLUTION_DEFINITIVE;
         }
-        score = d_engin[p.lig][p.col] - age * URGENCE_MAX / DELAI_POLLUTION_DEFINITIVE + POIDS_BENNE * charge;
-        if (!dechet_trouve || score < score_dechet) {
-            dechet_trouve = 1;
-            score_dechet = score;
-            dechet = p;
-        }
+        obj[n].pos = p;
+        obj[n].score = d_engin[p.lig][p.col] - age * URGENCE_MAX / DELAI_POLLUTION_DEFINITIVE + POIDS_BENNE * charge;
+        obj[n].charge_apres = charge + 1;
+        obj[n].essaye = 0;
+        n++;
     }
-    /* Le centre de tri le plus proche qui accepte quelque chose de la benne */
+    /* Les centres de tri qui acceptent quelque chose de la benne : score = distance */
     for (l = 0; l < NB_LIGNES && charge > 0; l++) {
         for (c = 0; c < NB_COLONNES; c++) {
             if (est_centre(sim->grille[l][c]) && r->charge[type_du_centre(sim->grille[l][c])] > 0
-                && d_engin[l][c] > 0 && (!centre_trouve || d_engin[l][c] < distance_centre)) {
-                centre_trouve = 1;
-                distance_centre = d_engin[l][c];
-                centre.lig = l;
-                centre.col = c;
+                && d_engin[l][c] > 0) {
+                obj[n].pos.lig = l;
+                obj[n].pos.col = c;
+                obj[n].score = d_engin[l][c];
+                obj[n].charge_apres = charge - r->charge[type_du_centre(sim->grille[l][c])];
+                obj[n].essaye = 0;
+                n++;
             }
         }
     }
 
-    /* On essaie d'abord le meilleur des deux, puis l'autre */
-    if (dechet_trouve && (!centre_trouve || score_dechet <= distance_centre)
-        && aller_ou_recharger(sim, r, dechet, conso_robot_prudente(charge), conso_robot_prudente(charge + 1),
-                              d_engin, dist_station)) {
-        return;
-    }
-    if (centre_trouve) {
-        int reste = charge - r->charge[type_du_centre(sim->grille[centre.lig][centre.col])];
-        if (aller_ou_recharger(sim, r, centre, conso_robot_prudente(charge), conso_robot_prudente(reste),
-                               d_engin, dist_station)) {
-            return;
+    /* D'abord en prévoyant prudemment un déchet de plus ramassé en chemin ; si rien n'est faisable,
+     * avec la consommation exacte (la vérification de chaque tick le ramènera à une station s'il le faut) */
+    for (prudent = 1; prudent >= 0; prudent--) {
+        for (i = 0; i < n; i++) {
+            obj[i].essaye = 0;
         }
-    }
-    if (dechet_trouve
-        && aller_ou_recharger(sim, r, dechet, conso_robot_prudente(charge), conso_robot_prudente(charge + 1),
-                              d_engin, dist_station)) {
-        return;
+        do {
+            meilleur = -1;   /* le meilleur objectif pas encore essayé */
+            for (i = 0; i < n; i++) {
+                if (!obj[i].essaye && (meilleur == -1 || obj[i].score < obj[meilleur].score)) {
+                    meilleur = i;
+                }
+            }
+            if (meilleur != -1) {
+                int conso_aller = conso_robot(charge), conso_apres = conso_robot(obj[meilleur].charge_apres);
+                if (prudent) {
+                    conso_aller = conso_robot_prudente(charge);
+                    conso_apres = conso_robot_prudente(obj[meilleur].charge_apres);
+                }
+                if (aller_ou_recharger(sim, r, obj[meilleur].pos, conso_aller, conso_apres, d_engin, dist_station)) {
+                    return;
+                }
+                obj[meilleur].essaye = 1;
+            }
+        } while (meilleur != -1);
     }
     if (r->batterie < BATTERIE_MAX) {
         aller_a_la_station(sim, r);   /* rien de faisable (ou rien à faire) : on se recharge pour être prêt */
