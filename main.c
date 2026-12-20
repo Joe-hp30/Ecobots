@@ -1,7 +1,7 @@
 /*
  * main.c — Programme principal EcoBots
  *
- * Relie les trois modules : saisie (clavier, souris) -> simulation (moteur) -> affichage (écran).
+ * Relie les trois modules : saisie (clavier) -> simulation (moteur) -> affichage (écran).
  * C'est le seul fichier qui connaît à la fois l'IHM et le moteur.
  */
 
@@ -9,31 +9,25 @@
 #include <stdlib.h>
 #include <time.h>
 #include "simulation.h"
+#include "affichage_console.h"
 #include "affichage.h"
 #include "saisie.h"
 
-/* Traite toutes les touches et tous les clics arrivés depuis le dernier tick */
+/* Traite toutes les touches tapées depuis le dernier tick */
 static void traiter_saisies(t_simulation *sim)
 {
-    t_commande cmd;
-    t_position case_cliquee;
-    int x, y;
+    t_commande cmd = lire_commande();
 
-    while ((cmd = lire_commande(&x, &y)) != AUCUNE && sim->en_cours) {
-        if (cmd == CLIC) {
-            if (ecran_vers_case(x, y, &case_cliquee)) {
-                definir_destination(sim, case_cliquee.lig, case_cliquee.col);
-            }
-        } else {
-            appliquer_commande(sim, cmd);
-        }
+    while (cmd != AUCUNE && sim->en_cours) {
+        appliquer_commande(sim, cmd);
+        cmd = lire_commande();
     }
 }
 
 /* Un bip (caractère '\a') pour les événements importants : la console n'a pas d'autres sons */
 static void bip_si_important(t_simulation *sim)
 {
-    if (sim->evenements[EVT_PANNE] || sim->evenements[EVT_ALERTE_POLLUTION]
+    if (sim->evenements[EVT_ALERTE_ROUGE] || sim->evenements[EVT_PANNE] || sim->evenements[EVT_ALERTE_POLLUTION]
         || sim->evenements[EVT_POLLUTION_DEFINITIVE]) {
         printf("\a");
     }
@@ -53,7 +47,7 @@ static void lancer_simulation(int aleatoire)
     }
     preparer_ecran_simulation();
     while (sim.en_cours) {
-        traiter_saisies(&sim);                 /* 1. lire clavier et souris */
+        traiter_saisies(&sim);                 /* 1. lire le clavier */
         avancer_temps(&sim);                   /* 2. faire avancer le monde d'un tick */
         afficher_simulation(&sim);             /* 3. redessiner */
         bip_si_important(&sim);
@@ -69,7 +63,6 @@ int main(void)
 
     srand((unsigned int) time(NULL));   /* une seule fois, au tout début */
     affichage_initialiser();
-    saisie_initialiser();
 
     do {
         afficher_menu();
@@ -86,6 +79,5 @@ int main(void)
     } while (choix != 4);
 
     afficher_au_revoir();
-    saisie_terminer();   /* rend au terminal son fonctionnement normal */
     return EXIT_SUCCESS;
 }

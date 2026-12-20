@@ -9,7 +9,7 @@
  *   simulation.c   cœur : initialisation, cases, plus courts chemins, engins, batteries,
  *                  commandes, technicien, avancer_temps()
  *   dechets.c      déchets (apparition, détection, ramassage, tri) et pollution
- *   pilote_auto.c  mode automatique (le drone et le robot se pilotent seuls)
+ *   pilote_auto.c  mode automatique (les 4 engins se pilotent seuls)
  *   carte.c        réserve fixe, réserve aléatoire (extension E1) et vérification des proportions
  *
  * La simulation avance en temps réel par petits pas appelés "ticks" :
@@ -100,7 +100,11 @@ typedef enum {
     GAUCHE,
     DROITE,
     CLIC,            /* clic sur une case : l'IHM appelle definir_destination() */
-    CHANGER_ENGIN,
+    CHANGER_ENGIN,   /* Tab : engin suivant */
+    PILOTER_DRONE_1, /* touches 1 à 4 : on choisit directement l'engin */
+    PILOTER_DRONE_2,
+    PILOTER_ROBOT_1,
+    PILOTER_ROBOT_2,
     MODE_AUTO,       /* active / coupe le pilote automatique des quatre engins */
     QUITTER
 } t_commande;
@@ -136,6 +140,7 @@ typedef enum {
  * Ils sont rangés du plus important au moins important (si plusieurs sons arrivent en même
  * temps, l'IHM joue les premiers). */
 typedef enum {
+    EVT_ALERTE_ROUGE,           /* la pollution est à 100 % (sirène, répétée toutes les 5 s) */
     EVT_POLLUTION_DEFINITIVE,   /* un déchet oublié a abîmé la réserve pour de bon */
     EVT_PANNE,
     EVT_ALERTE_POLLUTION,       /* la pollution passe 50 % ou 80 % */
@@ -208,6 +213,7 @@ typedef struct {
     int nb_pannes;
     int nb_recharges;
     int nb_pollutions_definitives;  /* déchets restés trop longtemps au sol */
+    int nb_ticks_alerte_rouge;      /* temps passé avec la pollution à 100 % */
 } t_stats;
 
 /* Tout l'état de la simulation */
@@ -225,7 +231,7 @@ typedef struct {
     int pollution;                /* pollution de la réserve, de 0 à POLLUTION_MAX (pour mille) */
     int pollution_definitive;     /* part qui ne redescendra jamais (pour mille) */
     int pollution_max;            /* la plus haute atteinte pendant la partie */
-    int mode_auto;                /* 1 : le drone et le robot se pilotent tout seuls */
+    int mode_auto;                /* 1 : les 4 engins se pilotent tout seuls */
     int dernier_passage[NB_LIGNES][NB_COLONNES];   /* tick où le drone a scanné la case (mode auto) */
     int evenements[NB_EVENEMENTS];  /* 1 si l'événement vient d'arriver (pas encore lu par l'IHM) */
     char message[TAILLE_MESSAGE]; /* dernier message, rempli par le moteur */

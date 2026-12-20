@@ -12,7 +12,6 @@
  */
 
 #include <stdio.h>
-#include <string.h>
 #include "simulation.h"
 
 /* Les 4 voisines d'une case : en haut, en bas, à gauche, à droite */
@@ -26,8 +25,13 @@ static const int DC[4] = {0, 0, -1, 1};
 /* Écrit un message pour l'IHM sans dépasser le tableau */
 void ecrire_message(t_simulation *sim, const char *texte)
 {
-    strncpy(sim->message, texte, TAILLE_MESSAGE - 1);
-    sim->message[TAILLE_MESSAGE - 1] = '\0';
+    int i = 0;
+
+    while (texte[i] != '\0' && i < TAILLE_MESSAGE - 1) {   /* copie caractère par caractère */
+        sim->message[i] = texte[i];
+        i++;
+    }
+    sim->message[i] = '\0';
 }
 
 /* Note un événement : l'IHM le verra dans sim->evenements (pour jouer un son) */
@@ -271,7 +275,9 @@ static int station_la_plus_proche(const t_simulation *sim, t_position depart, t_
 
 static void init_engin(t_engin *engin, t_type_engin type, t_position depart)
 {
-    memset(engin, 0, sizeof(*engin));
+    t_engin vide = {0};   /* une structure dont tous les champs valent 0 */
+
+    *engin = vide;        /* copie d'une structure avec = (chapitre 17) */
     engin->type = type;
     engin->pos = depart;
     engin->batterie = BATTERIE_MAX;
@@ -311,13 +317,21 @@ static void demarrer_partie(t_simulation *sim)
     sim->en_cours = 1;
     placer_dechets_depart(sim);
     sim->prochaine_apparition = delai_apparition(nb_dechets_au_sol(sim));
-    ecrire_message(sim, "Cliquez sur une case pour y envoyer le drone (A : mode automatique).");
+    ecrire_message(sim, "Pilotez le drone 1 (Tab : engin suivant) ou passez en mode automatique (A).");
+}
+
+/* Met tous les champs de la simulation à 0 : aucune valeur au hasard en mémoire */
+static void vider_simulation(t_simulation *sim)
+{
+    t_simulation vide = {0};
+
+    *sim = vide;
 }
 
 /* Réserve fixe : toujours la même (pratique pour les tests et la soutenance) */
 void init_simulation(t_simulation *sim)
 {
-    memset(sim, 0, sizeof(*sim));   /* tout à 0 : aucune valeur au hasard en mémoire */
+    vider_simulation(sim);
     charger_reserve_fixe(sim);
     demarrer_partie(sim);
 }
@@ -325,7 +339,7 @@ void init_simulation(t_simulation *sim)
 /* Réserve générée au hasard, vérifiée par reserve_bien_proportionnee() (extension E1) */
 void init_simulation_aleatoire(t_simulation *sim)
 {
-    memset(sim, 0, sizeof(*sim));
+    vider_simulation(sim);
     generer_reserve_aleatoire(sim);   /* garde la réserve fixe si aucune réserve tirée n'est correcte */
     demarrer_partie(sim);
 }
@@ -532,10 +546,20 @@ static void arriver_sur_case(t_simulation *sim, t_engin *engin, int conso)
 
 /* ---------- Commandes de l'utilisateur ---------- */
 
+/* On passe aux commandes de l'engin "type" (touches 1 à 4, ou Tab) */
+static void choisir_engin(t_simulation *sim, t_type_engin type)
+{
+    char texte[TAILLE_MESSAGE];
+
+    sim->engin_actif = type;
+    snprintf(texte, sizeof(texte), "Vous pilotez le %s.", nom_engin(&sim->engins[type]));
+    ecrire_message(sim, texte);
+    signaler(sim, EVT_CHANGER_ENGIN);
+}
+
 void appliquer_commande(t_simulation *sim, t_commande cmd)
 {
     t_engin *engin = engin_pilote(sim);
-    char texte[TAILLE_MESSAGE];
     int conso;
 
     if (!sim->en_cours) {
@@ -551,14 +575,17 @@ void appliquer_commande(t_simulation *sim, t_commande cmd)
             break;
 
         case CHANGER_ENGIN:   /* engin suivant : drone 1, robot 1, drone 2, robot 2, puis on recommence */
-            sim->engin_actif = sim->engin_actif + 1;
-            if (sim->engin_actif == NB_ENGINS) {
-                sim->engin_actif = DRONE;
+            if (sim->engin_actif == NB_ENGINS - 1) {
+                choisir_engin(sim, DRONE);
+            } else {
+                choisir_engin(sim, (t_type_engin) (sim->engin_actif + 1));
             }
-            snprintf(texte, sizeof(texte), "Vous pilotez le %s.", nom_engin(&sim->engins[sim->engin_actif]));
-            ecrire_message(sim, texte);
-            signaler(sim, EVT_CHANGER_ENGIN);
             break;
+
+        case PILOTER_DRONE_1: choisir_engin(sim, DRONE);   break;
+        case PILOTER_DRONE_2: choisir_engin(sim, DRONE_2); break;
+        case PILOTER_ROBOT_1: choisir_engin(sim, ROBOT);   break;
+        case PILOTER_ROBOT_2: choisir_engin(sim, ROBOT_2); break;
 
         case HAUT:
         case BAS:

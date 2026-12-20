@@ -93,7 +93,9 @@ static void dessiner_bandeau(const t_simulation *sim)
     if (sim->mode_auto) {
         pastille(x - 8, cy, "Mode auto", 18, C_BAT_OK, WHITE, &x);
     }
-    if (pollution_pourcent(sim) >= 50) {
+    if (pollution_pourcent(sim) == 100) {
+        pastille(x - 8, cy, "ALERTE ROUGE · Pollution 100 %", 18, rgb(200, 24, 32), WHITE, &x);
+    } else if (pollution_pourcent(sim) >= 50) {
         pastille(x - 8, cy, TextFormat("Pollution %d %%", pollution_pourcent(sim)), 18, C_BAT_FAIBLE, WHITE, &x);
     }
     if (!son_actif()) {
@@ -139,6 +141,7 @@ static void nombre_c(int n, float cx, float cy, float taille, Color c)
 
 static void ligne_engin(float x, float y, float w, const t_engin *engin, int pilote)
 {
+    static const int TOUCHE[NB_ENGINS] = {1, 3, 2, 4};   /* rangé par type : drone 1, robot 1, drone 2, robot 2 */
     int est_drone = est_un_drone(engin);
     Color accent = couleur_engin(engin->type);
     float bx = x + 54, bw = w - 54 - 72;
@@ -154,6 +157,10 @@ static void ligne_engin(float x, float y, float w, const t_engin *engin, int pil
         icone_robot(point(x + 31, y + 28), couleur_si(hors_service, C_EN_PANNE, accent), 0.9f, engin->charge, 1.0f);
     }
     texte_g(nom_affiche(engin->type), bx, y + 15, 22, 1, C_TEXTE);
+    /* petite touche du clavier qui sélectionne cet engin */
+    rect_arrondi(x + 8, y + 3, 20, 23, 5, rgb(170, 180, 168));
+    rect_arrondi(x + 8, y + 2, 20, 21, 5, WHITE);
+    texte_c(TextFormat("%d", TOUCHE[engin->type]), x + 18, y + 12, 16, 1, C_TEXTE);
 
     /* état, à droite du nom */
     switch (engin->etat) {
@@ -288,7 +295,7 @@ static void dessiner_panneau(const t_simulation *sim)
     /* --- Engins : les 2 drones puis les 2 robots --- */
     carte(x, y, w, hauteur_engins);
     texte_g("Engins", x + 14, y + 20, 26, 1, C_TEXTE);
-    texte_d("Tab : engin suivant", x + w - 14, y + 21, 16, 0, C_TEXTE_DOUX);
+    texte_d("Touches 1 à 4 (ou Tab)", x + w - 14, y + 21, 16, 0, C_TEXTE_DOUX);
     for (i = 0; i < NB_ENGINS; i++) {
         t_type_engin ordre[NB_ENGINS] = {DRONE, DRONE_2, ROBOT, ROBOT_2};
         t_type_engin k = ordre[i];
@@ -362,7 +369,7 @@ static void dessiner_panneau(const t_simulation *sim)
     touche(x + 14, y + 48, "Clic", x + 80, "y aller");
     touche(x + 14, y + 74, "ZQSD", x + 80, "une case");
     touche(x + 14, y + 100, "F11", x + 80, "plein écran");
-    touche(x + 178, y + 48, "Tab", x + 246, "autre engin");
+    touche(x + 178, y + 48, "1-4", x + 246, "choisir engin");
     touche(x + 178, y + 74, "Échap", x + 246, "terminer");
     touche(x + 178, y + 100, "V", x + 246, "autre vue");
     /* deux boutons qu'on peut cliquer (ou touches A et M) */
@@ -493,10 +500,10 @@ void dessiner_menu(void)
 {
     float cx = LARGEUR_FENETRE / 2.0f, y = 296, w = 1040, x = cx - w / 2;
     int i;
-    static const char *titres[3] = {"Le drone", "Le robot", "Le technicien"};
+    static const char *titres[3] = {"Les 2 drones", "Les 2 robots", "Le technicien"};
     static const char *lignes[3][2] = {
-        {"survole la réserve et repère", "les déchets cachés."},
-        {"ramasse les déchets (3 au plus)", "et les trie : P, V et M."},
+        {"survolent la réserve et repèrent", "les déchets cachés."},
+        {"ramassent les déchets (3 chacun)", "et les trient : P, V et M."},
         {"vient chercher à pied un engin", "en panne de batterie."}
     };
 
@@ -549,7 +556,11 @@ void dessiner_bilan(const t_simulation *sim)
     centrer_accueil();
     texte_c("Bilan de la simulation", cx, 76, 64, 1, WHITE);
 
-    carte(x, y, w, 420);
+    if (sim->stats.nb_ticks_alerte_rouge > 0) {
+        carte(x, y, w, 440);   /* une ligne de plus pour l'alerte rouge */
+    } else {
+        carte(x, y, w, 420);
+    }
     tuile(x + 24, y + 24, tw, TextFormat("%02d:%02d", secondes / 60, secondes % 60), "durée", C_TEXTE);
     tuile(x + 24 + (tw + 16), y + 24, tw, TextFormat("%d", sim->stats.nb_apparus), "déchets apparus", C_TEXTE);
     tuile(x + 24 + 2 * (tw + 16), y + 24, tw, TextFormat("%d", tries), "déchets triés", C_BAT_OK);
@@ -578,6 +589,10 @@ void dessiner_bilan(const t_simulation *sim)
                 cx, y + 398, 21, 1, C_POLLUTION_DEFINITIVE);
     } else {
         texte_c("Aucun déchet oublié : la réserve n'a subi aucun dégât définitif", cx, y + 398, 21, 1, C_BAT_OK);
+    }
+    if (sim->stats.nb_ticks_alerte_rouge > 0) {
+        texte_c(TextFormat("Alerte rouge (pollution à 100 %%) pendant %d s",
+                           sim->stats.nb_ticks_alerte_rouge / TICKS_PAR_SECONDE), cx, y + 422, 21, 1, C_BAT_FAIBLE);
     }
 
     bouton(cx, 614, "Rejouer");

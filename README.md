@@ -1,15 +1,19 @@
 # EcoBots — Protection d'une réserve naturelle
 
-Projet Informatique 1 — ING1 ECE Paris, semestre 1 2026-2027.
-
+Projet Informatique 1 — ING1, ECE Paris, semestre 1 2026-2027.
 **Équipe :** Joe Humler-Payet, Alexandre Augiers de Crémiers, Ossoan Faret, Corentin Destres.
 
-Simulation en C, en temps réel, de la surveillance d'une réserve naturelle : **2 drones** détectent les
+Simulation en C, en temps réel, de la surveillance d'une réserve naturelle : **2 drones** repèrent les
 déchets abandonnés, **2 robots collecteurs** les ramassent et les trient dans des centres (plastique,
-verre, métal). Les quatre engins fonctionnent sur batterie ; en cas de panne, le **technicien** sort de
-sa maison pour venir les chercher. Deux versions, avec le même moteur : **console** et **graphique (raylib)**.
+verre, métal). Les quatre engins roulent sur batterie ; en cas de panne, le **technicien** sort de sa
+maison pour aller les chercher. On les pilote à la main ou on les laisse en **mode automatique**.
 
-## ⬇️ Télécharger le jeu (toujours la dernière version)
+Deux versions, avec exactement le même moteur : **console** (module `affichage_console` du cours) et
+**graphique** (raylib).
+
+![Partie en cours, vue « Factorio »](docs/captures/jeu.png)
+
+## Télécharger le jeu
 
 | Windows | macOS |
 | --- | --- |
@@ -17,116 +21,139 @@ sa maison pour venir les chercher. Deux versions, avec le même moteur : **conso
 | Extraire, puis double-cliquer sur `ecobots_graphique.exe` | Extraire, puis clic droit → Ouvrir sur `ecobots_graphique` |
 
 Ces liens ne changent jamais : à chaque modification envoyée sur `main`, GitHub recompile le jeu
-tout seul (onglet **Actions**) et remplace les fichiers en quelques minutes.
+(onglet **Actions**) et remplace les fichiers en quelques minutes.
 
-![Mode graphique](docs/captures/mode_graphique.png)
+## Captures
 
-## Compiler soi-même
+| Menu | Vue classique (touche V) |
+| --- | --- |
+| ![Menu](docs/captures/menu.png) | ![Vue classique](docs/captures/vue_classique.png) |
 
-**macOS / Linux**, dans le Terminal, depuis ce dossier :
+| Version console | Bilan de fin de partie |
+| --- | --- |
+| ![Version console](docs/captures/console.png) | ![Bilan](docs/captures/bilan.png) |
 
-```
-make                  # version console
-./ecobots
-
-make graphique        # version graphique (raylib)
-./ecobots_graphique
-
-make tests            # tests automatiques du moteur
-```
-
-- Version console : agrandir la fenêtre du Terminal à au moins **125 colonnes × 29 lignes**.
-  Quitter avec Échap (si le Terminal se comporte bizarrement après un plantage, taper `reset`).
-
-### Version graphique sur Mac : installer raylib (une seule fois)
-
-1. Installer Homebrew (le gestionnaire de paquets du Mac) ; il demande le mot de passe de session :
-   ```
-   /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
-   ```
-2. Sur un Mac Apple (M1, M2...), rendre la commande `brew` disponible :
-   ```
-   echo 'eval "$(/opt/homebrew/bin/brew shellenv)"' >> ~/.zprofile
-   eval "$(/opt/homebrew/bin/brew shellenv)"
-   ```
-3. Installer raylib : `brew install raylib`
-
-**Windows** :
-- pour **jouer** tout de suite : le lien de téléchargement en haut de cette page ;
-- pour **coder** : suivre le guide pas à pas [docs/INSTALLATION_WINDOWS.md](docs/INSTALLATION_WINDOWS.md)
-  (Git, CLion ; raylib est téléchargé et compilé automatiquement par CMake).
+| Alerte rouge (pollution à 100 %) |
+| --- |
+| ![Alerte rouge](docs/captures/alerte_rouge.png) |
 
 ## Règles
 
-- Obstacles naturels infranchissables : forêts denses, falaises, plans d'eau.
-- Des déchets de 3 types (plastique, verre, métal) apparaissent au hasard et restent invisibles
-  tant que le drone ne les a pas détectés : il doit passer sur leur case ou sur une des 8 voisines.
-  L'apparition s'équilibre toute seule : rapide quand il y a moins de 4 déchets au sol, de plus en plus
-  rare ensuite, et plus aucune au-delà de 12. Un nouveau déchet apparaît de préférence loin des autres.
-- **Pollution** : chaque déchet resté plus de 20 s au sol « vaut » 10 % de pollution. La jauge monte vers ce
-  total (10 % en 30 s) et redescend dès qu'on ramasse (10 % en 20 s). Alertes à 50 % et 80 %.
-  Dans la version graphique, la réserve se ternit, les arbres jaunissent, l'eau devient trouble, une tache
-  de terre morte et de la fumée apparaissent autour des vieux déchets.
-- **Mode automatique** (touche A, ou bouton « Mode auto » dans le panneau) : le drone part scanner les zones qu'il n'a pas vues depuis longtemps,
-  le robot ramasse le déchet repéré le plus proche et va le trier ; tous deux rentrent se recharger à temps.
-  On peut toujours cliquer pour donner un ordre.
-- **Sons** (version graphique) : détection, ramassage, tri, recharge, panne, trajet refusé, alerte pollution.
-  Ils sont fabriqués par le programme (aucun fichier audio). Touche M pour couper le son.
-- Trajet au clic : l'engin prend le plus court chemin **sans passer** sur une station ni un centre de tri
-  (sauf si c'est la destination). Le clic est refusé si la batterie ne suffit pas pour arriver.
-- Le robot ramasse les déchets détectés en passant dessus (**3** au maximum, tous types confondus).
-  Chaque centre de tri (`P`, `V`, `M`) n'accepte qu'un seul type : il faut trier.
-- **Batteries** (en %) : le drone use 2 % par case ; le robot 1 % à vide, plus 1 % par déchet porté.
-  En arrivant sur une station de recharge, l'engin s'immobilise jusqu'à remonter à 100 % : **5 secondes**
-  si sa batterie est vide, moins s'il lui en reste (2,5 s à 50 %, 0,5 s à 90 %).
-- **Panne** : à 0 %, l'engin s'arrête sur place. Le technicien (un seul) quitte sa maison, va le chercher
-  à pied en contournant les obstacles, le porte jusqu'à la station la plus proche, puis rentre chez lui.
-  S'il y a deux pannes, il les traite l'une après l'autre.
+- La réserve est une grille de 26 × 40 cases. Obstacles infranchissables : forêts, falaises, plans d'eau.
+- Des déchets de 3 types (plastique, verre, métal) apparaissent au hasard sur des cases libres, **cachés** :
+  un drone les repère s'il passe sur leur case ou sur une des 8 voisines. 4 déchets au départ, puis un
+  nouveau toutes les 10 s environ (plus 1 s par déchet déjà au sol, 10 au sol au maximum).
+- Un **robot** ramasse les déchets repérés en passant dessus (**3** au maximum). Chaque centre de tri
+  (`P`, `V`, `M`) n'accepte qu'un seul type de déchet : il faut trier.
+- **Batteries** : un drone use 2 % par case ; un robot 1 % à vide, plus 1 % par déchet transporté.
+  Sur une station de recharge, l'engin remonte à 100 % : 5 s si sa batterie est vide, moins sinon.
+- **Panne** : à 0 %, l'engin s'arrête. Le technicien va le chercher à pied, le porte jusqu'à la station
+  la plus proche, puis rentre chez lui.
+- **Pollution** : un déchet resté plus de 30 s au sol « vaut » 10 % de pollution ; elle redescend quand on
+  ramasse. Un déchet oublié **2 minutes** abîme la réserve pour de bon : +5 % qui ne redescendront jamais.
+- **Alerte rouge** : à 100 % de pollution, la partie continue, mais la carte clignote en rouge, un bandeau
+  s'affiche et une sirène sonne toutes les 5 s, jusqu'à ce que la pollution redescende. Le bilan indique
+  combien de temps la réserve est restée à 100 %.
+- **Mode manuel** : on pilote un engin à la fois, choisi avec les touches **1 à 4** (ou Tab pour passer au
+  suivant). Dans la version graphique, un clic
+  sur une case y envoie l'engin par le plus court chemin.
+- **Mode automatique** (touche A) : les 4 engins se pilotent seuls. Les drones scannent les zones qu'ils
+  n'ont pas vues depuis longtemps, loin l'un de l'autre ; les robots ne visent jamais le même déchet, et
+  vont se recharger à temps (aucune panne). Après une flèche ou un clic, le joueur garde la main sur cet
+  engin pendant 5 s.
+- **Réserve aléatoire** : chaque partie tire une nouvelle réserve, vérifiée (proportions d'obstacles,
+  bâtiments écartés, tout est accessible, une station toujours à moins de 20 cases). La réserve fixe
+  reste disponible (touche F au menu graphique, choix 2 en console).
 
 ## Commandes
 
 | Action | Console | Graphique |
 | --- | --- | --- |
-| Envoyer l'engin piloté sur une case (plus court chemin) | clic gauche | clic gauche |
 | Avancer d'une case | flèches ou Z Q S D | flèches ou Z Q S D |
+| Envoyer l'engin sur une case (plus court chemin) | — | clic gauche |
+| Piloter le drone 1 / drone 2 / robot 1 / robot 2 | 1 / 2 / 3 / 4 | 1 / 2 / 3 / 4 |
 | Engin suivant (drone 1, robot 1, drone 2, robot 2) | Tab | Tab |
+| Mode automatique (oui / non) | A | A, ou bouton du panneau |
 | Terminer et voir le bilan | Échap | Échap |
+| Changer de vue (Factorio / classique) | — | V |
+| Couper / remettre le son | — | M, ou bouton du panneau |
 | Plein écran / fenêtre | — | F11 |
-| Zoomer / dézoomer la carte | — | Molette |
-| Déplacer la vue | — | Clic droit maintenu (ou clic sur la mini-carte) |
-| Revenir sur l'engin piloté | — | Espace |
-| Changer de vue (Factorio / carte entière) | — | V |
-| Mode automatique (oui / non) | A | A |
-| Couper / remettre le son | — | M |
 
-Légende console : `D` drone · `R` robot · `@` technicien · `H` maison · `p` `v` `m` déchets ·
+Légende console : `D` `d` drones · `R` `r` robots · `@` technicien · `H` maison · `p` `v` `m` déchets ·
 `P` `V` `M` centres de tri · `+` station · `#` forêt · `^` falaise · `~` eau · `x` destination.
-Fond rouge = en panne, fond vert = en recharge.
+Sur un clavier AZERTY, pas besoin de Maj : les touches `&` `é` `"` `'` marchent aussi pour 1 à 4.
+Fond vert : en recharge ; fond rouge : en panne.
 
-Version graphique : vue « à la Factorio » par défaut — la caméra suit l'engin piloté, le terrain est
-dessiné avec des formes naturelles (lacs, forêts, montagnes en relief) et une mini-carte montre toute la
-réserve. La touche V revient à l'ancienne vue (carte entière, case par case). Le jeu démarre en plein écran (F11 pour passer en fenêtre redimensionnable),
-la carte prend toute la place disponible. Anneau blanc = engin piloté, anneau vert = recharge en cours, anneau rouge = panne.
+## Compiler
 
-## Organisation du dépôt
+**macOS / Linux**, dans le Terminal, depuis ce dossier :
 
 ```
-Ecobots/
-├── simulation.h/.c       moteur : données et règles (aucun affichage, aucune saisie)
-├── main.c                version console : boucle temps réel saisie → moteur → affichage
-├── affichage.h/.c        version console : affichage (codes couleur ANSI)
-├── saisie.h/.c           version console : clavier et souris (Windows / macOS / Linux)
-├── main_raylib.c         version graphique : fenêtre, boucle, clavier et souris (raylib)
-├── affichage_raylib.h/.c version graphique : dessin de la réserve et du panneau (raylib)
-├── polices.h             police Poppins intégrée au programme (fichier généré, licence dans docs/polices)
-├── tests.c               tests automatiques du moteur
-├── Makefile              compilation macOS / Linux
-├── CMakeLists.txt        compilation Windows (CLion), télécharge raylib si besoin
-└── docs/                 guide d'installation Windows, rendu de mi-parcours, captures
+make                  # version console     ->  ./ecobots
+make graphique        # version graphique   ->  ./ecobots_graphique
+make tests            # tests automatiques du moteur (environ 1 minute)
 ```
 
-Les deux versions partagent **exactement le même moteur** `simulation.c` : seuls l'affichage et la saisie
-changent, comme le demande le sujet (séparation moteur / IHM).
+Version console : agrandir le Terminal à au moins **140 colonnes × 28 lignes**. Si le Terminal se comporte
+bizarrement après un plantage, taper `reset`.
+
+Version graphique sur Mac : installer raylib une seule fois avec Homebrew.
+
+```
+/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
+echo 'eval "$(/opt/homebrew/bin/brew shellenv)"' >> ~/.zprofile
+eval "$(/opt/homebrew/bin/brew shellenv)"
+brew install raylib
+```
+
+**Windows** : suivre le guide pas à pas [docs/INSTALLATION_WINDOWS.md](docs/INSTALLATION_WINDOWS.md)
+(Git, CLion ; raylib est téléchargé et compilé automatiquement par CMake).
+
+## Organisation du code
+
+Comme le demande le sujet, le **moteur** (données et règles) est séparé de l'**IHM** (affichage et saisie) :
+les deux versions utilisent exactement les mêmes fichiers moteur, et le moteur ne fait jamais de `printf`
+ni de lecture du clavier.
+
+```
+Moteur
+├── simulation.h          toutes les structures, les constantes et les prototypes du moteur
+├── simulation.c          cases, plus courts chemins, engins, batteries, technicien, temps qui passe
+├── dechets.c             déchets (apparition, détection, ramassage, tri) et pollution
+├── pilote_auto.c         mode automatique des 4 engins
+└── carte.c               réserve fixe et réserve aléatoire
+
+Version console
+├── main.c                menu et boucle temps réel : saisie -> moteur -> affichage
+├── affichage.h/.c        affichage de la réserve, du panneau et du bilan
+├── saisie.h/.c           clavier avec kbhit() et getch()
+└── affichage_console.h/.c module du cours (gotoxy, set_color, kbhit, getch...), Windows et macOS
+
+Version graphique (raylib)
+├── main_raylib.c         fenêtre, boucle, clavier et souris
+├── affichage_raylib.h/.c bandeau, panneau d'infos, menu et bilan
+├── vue_monde.c           vue « Factorio » de la réserve
+├── vue_classique.c       vue classique, case par case (touche V)
+├── raylib_outils.h/.c    couleurs, polices, petites fonctions de dessin, déplacements fluides
+├── son.h/.c              sons fabriqués par le programme (aucun fichier audio)
+└── polices.h             police Poppins intégrée (fichier généré ; licence dans docs/polices)
+
+tests.c                   132 tests automatiques du moteur
+Makefile, CMakeLists.txt  compilation macOS / Linux, et Windows (CLion)
+docs/                     guide d'installation Windows, rendu de mi-parcours, captures
+```
+
+## Fonctionnalités
+
+- [x] Jeu de base : affichage, pilotage, détection sur 9 cases, apparition aléatoire, ramassage, tri, bilan
+- [x] Mode manuel et mode automatique ; 2 drones et 2 robots qui coopèrent
+- [x] Pollution de la réserve, dégâts définitifs et alerte rouge à 100 %
+- [x] Génération aléatoire de la réserve
+- [x] Types de déchets, centres de tri et statistiques par type
+- [x] Batteries, stations de recharge, pannes et technicien
+- [x] Optimisation des déplacements (plus courts chemins, mode automatique)
+- [x] Version graphique raylib, avec sons
+- [x] Tests automatiques du moteur (`make tests`)
 
 ## Répartition
 
@@ -136,18 +163,6 @@ changent, comme le demande le sujet (séparation moteur / IHM).
 | Alexandre Augiers de Crémiers | Moteur : déchets et tri |
 | Ossoan Faret | IHM : version console et version graphique |
 | Corentin Destres | Extensions, tests |
-
-## Avancement
-
-- [x] Jeu de base : affichage, pilotage du drone et du robot, détection sur 9 cases,
-      apparition aléatoire, ramassage, dépôt, panneau d'infos, bilan
-- [x] Obstacles naturels variés : forêts, falaises, plans d'eau
-- [x] Temps réel et déplacement au clic (plus court chemin)
-- [x] Extension E2 : types de déchets, centres de tri, statistiques par type
-- [x] Extension E3 : batteries, recharge (5 s si vide, moins sinon), pannes et technicien
-- [x] Mode graphique raylib
-- [x] Tests automatiques du moteur (`make tests`)
-- [ ] Extension E1 : génération aléatoire de la réserve
 
 ## Travailler avec Git
 

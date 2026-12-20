@@ -10,7 +10,7 @@ CC      = gcc
 CFLAGS  = -std=c99 -Wall -Wextra -g
 
 MOTEUR            = simulation.c dechets.c pilote_auto.c carte.c
-SOURCES_CONSOLE   = main.c $(MOTEUR) affichage.c saisie.c
+SOURCES_CONSOLE   = main.c $(MOTEUR) affichage.c affichage_console.c saisie.c
 SOURCES_GRAPHIQUE = main_raylib.c $(MOTEUR) affichage_raylib.c vue_monde.c vue_classique.c raylib_outils.c son.c
 
 # Options pour raylib : Homebrew sur Mac, paquets du système sous Linux.
@@ -23,7 +23,7 @@ else
     RAYLIB ?= -lraylib -lGL -lm -lpthread -ldl -lrt -lX11
 endif
 
-ecobots: $(SOURCES_CONSOLE) simulation.h affichage.h saisie.h
+ecobots: $(SOURCES_CONSOLE) simulation.h affichage.h affichage_console.h saisie.h
 	$(CC) $(CFLAGS) -o ecobots $(SOURCES_CONSOLE)
 
 graphique: $(SOURCES_GRAPHIQUE) simulation.h affichage_raylib.h raylib_outils.h polices.h son.h
@@ -34,7 +34,7 @@ endif
 	$(CC) $(CFLAGS) -o ecobots_graphique $(SOURCES_GRAPHIQUE) $(RAYLIB)
 
 tests: tests.c $(MOTEUR) simulation.h
-	$(CC) $(CFLAGS) -o lancer_tests tests.c $(MOTEUR)
+	$(CC) $(CFLAGS) -O2 -o lancer_tests tests.c $(MOTEUR)   # -O2 : les tests jouent beaucoup de parties
 	./lancer_tests
 
 clean:
