@@ -135,6 +135,7 @@ Vector2 centre_case(t_position p);   /* centre d'une case, dans la carte */
 void dessiner_vue_monde(const t_simulation *sim, t_position *survol);
 void liberer_monde(void);
 void voile_pollution(const t_simulation *sim, Rectangle zone);
+void alerte_rouge(const t_simulation *sim, Rectangle zone);   /* pollution à 100 % */
 void dessiner_vue_classique(const t_simulation *sim, t_position *survol);
 
 #endif

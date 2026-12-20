@@ -297,4 +297,5 @@ void dessiner_vue_classique(const t_simulation *sim, t_position *survol)
             dessiner_engin(&e[i], sim->engin_actif == e[i].type, couleur_engin(e[i].type));
         }
     }
+    alerte_rouge(sim, rect(0, bandeau, LARGEUR_GRILLE, HAUTEUR_GRILLE));
 }

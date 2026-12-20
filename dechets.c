@@ -343,4 +343,15 @@ void mettre_a_jour_pollution(t_simulation *sim)
         ecrire_message(sim, "Alerte : reserve tres polluee (80 %) ! Ramassez vite les dechets.");
         signaler(sim, EVT_ALERTE_POLLUTION);
     }
+
+    /* Alerte rouge : la partie continue, mais la sirène sonne toutes les 5 s tant qu'on reste à 100 % */
+    if (apres == 100) {
+        if (avant < 100) {
+            ecrire_message(sim, "ALERTE ROUGE : reserve polluee a 100 % ! Ramassez tous les dechets !");
+        }
+        if (sim->stats.nb_ticks_alerte_rouge % (5 * TICKS_PAR_SECONDE) == 0) {
+            signaler(sim, EVT_ALERTE_ROUGE);
+        }
+        sim->stats.nb_ticks_alerte_rouge++;
+    }
 }

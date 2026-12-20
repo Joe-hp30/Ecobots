@@ -6,7 +6,7 @@
  * TICKS_PAR_SECONDE ticks par seconde, comme en console.
  *
  * Fonctions raylib utilisées pour la saisie :
- *   IsKeyDown (flèches et Z Q S D maintenues), IsKeyPressed (Tab, Entrée, Échap, F, V, F11),
+ *   IsKeyDown (flèches et Z Q S D maintenues), IsKeyPressed (Tab, 1 à 4, Entrée, Échap, F, V, F11),
  *   GetCharPressed (lettres A et M, quel que soit le clavier),
  *   IsMouseButtonPressed (clic gauche) ; position_souris() convertit la souris dans la fenêtre agrandie.
  *
@@ -72,6 +72,11 @@ static void traiter_saisies(t_simulation *sim)
     }
 
     if (IsKeyPressed(KEY_TAB))    appliquer_commande(sim, CHANGER_ENGIN);
+    /* 1 à 4 : on prend la PLACE de la touche (pas besoin de Maj sur un clavier AZERTY) */
+    if (IsKeyPressed(KEY_ONE)   || IsKeyPressed(KEY_KP_1)) appliquer_commande(sim, PILOTER_DRONE_1);
+    if (IsKeyPressed(KEY_TWO)   || IsKeyPressed(KEY_KP_2)) appliquer_commande(sim, PILOTER_DRONE_2);
+    if (IsKeyPressed(KEY_THREE) || IsKeyPressed(KEY_KP_3)) appliquer_commande(sim, PILOTER_ROBOT_1);
+    if (IsKeyPressed(KEY_FOUR)  || IsKeyPressed(KEY_KP_4)) appliquer_commande(sim, PILOTER_ROBOT_2);
     if (IsKeyPressed(KEY_ESCAPE)) appliquer_commande(sim, QUITTER);
 
     /* Lettres A et M : on lit la LETTRE tapée (et non la place de la touche) */

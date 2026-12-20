@@ -414,13 +414,29 @@ static void vagues_monde(const t_simulation *sim)
     }
 }
 
-/* Pollution : la réserve devient terne et brunâtre (jusqu'à 45 % de voile à 100 % de pollution) */
+/* Pollution : la réserve devient terne et brunâtre (jusqu'à 55 % de voile à 100 % de pollution) */
 void voile_pollution(const t_simulation *sim, Rectangle zone)
 {
     float p = (float) sim->pollution / POLLUTION_MAX;
 
     if (p > 0.0f) {
         DrawRectangleRec(zone, Fade(rgb(104, 86, 46), 0.55f * p));   /* jusqu'à 55 % de voile brun */
+    }
+}
+
+/* Alerte rouge (pollution à 100 %) : la carte clignote en rouge, avec un cadre et un bandeau.
+ * Dessinée en dernier, par-dessus tout le reste. */
+void alerte_rouge(const t_simulation *sim, Rectangle zone)
+{
+    float clignote = 0.5f + 0.5f * sinf((float) GetTime() * 6.0f);   /* va et vient entre 0 et 1 */
+    float cx = zone.x + zone.width / 2;
+
+    if (pollution_pourcent(sim) == 100) {
+        DrawRectangleRec(zone, Fade(rgb(220, 30, 30), 0.08f + 0.14f * clignote));
+        DrawRectangleLinesEx(zone, 10, Fade(rgb(230, 40, 40), 0.5f + 0.5f * clignote));
+        rect_arrondi(cx - 300, zone.y + 22, 600, 52, 14, Fade(rgb(200, 24, 32), 0.92f));
+        texte_c("ALERTE ROUGE : pollution 100 %", cx, zone.y + 40, 28, 1, WHITE);
+        texte_c("Ramassez les déchets au sol, vite !", cx, zone.y + 62, 17, 0, rgb(255, 220, 220));
     }
 }
 
@@ -691,6 +707,7 @@ void dessiner_vue_monde(const t_simulation *sim, t_position *survol)
                         s[i]->cap, e[i].etat == OPERATIONNEL);
         }
     }
+    alerte_rouge(sim, rect(0, 0, NB_COLONNES * TC, NB_LIGNES * TC));
 
     EndMode2D();
     EndScissorMode();

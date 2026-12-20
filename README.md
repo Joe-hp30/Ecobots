@@ -33,6 +33,10 @@ Ces liens ne changent jamais : à chaque modification envoyée sur `main`, GitHu
 | --- | --- |
 | ![Version console](docs/captures/console.png) | ![Bilan](docs/captures/bilan.png) |
 
+| Alerte rouge (pollution à 100 %) |
+| --- |
+| ![Alerte rouge](docs/captures/alerte_rouge.png) |
+
 ## Règles
 
 - La réserve est une grille de 26 × 40 cases. Obstacles infranchissables : forêts, falaises, plans d'eau.
@@ -47,7 +51,11 @@ Ces liens ne changent jamais : à chaque modification envoyée sur `main`, GitHu
   la plus proche, puis rentre chez lui.
 - **Pollution** : un déchet resté plus de 30 s au sol « vaut » 10 % de pollution ; elle redescend quand on
   ramasse. Un déchet oublié **2 minutes** abîme la réserve pour de bon : +5 % qui ne redescendront jamais.
-- **Mode manuel** : on pilote un engin à la fois (Tab : engin suivant). Dans la version graphique, un clic
+- **Alerte rouge** : à 100 % de pollution, la partie continue, mais la carte clignote en rouge, un bandeau
+  s'affiche et une sirène sonne toutes les 5 s, jusqu'à ce que la pollution redescende. Le bilan indique
+  combien de temps la réserve est restée à 100 %.
+- **Mode manuel** : on pilote un engin à la fois, choisi avec les touches **1 à 4** (ou Tab pour passer au
+  suivant). Dans la version graphique, un clic
   sur une case y envoie l'engin par le plus court chemin.
 - **Mode automatique** (touche A) : les 4 engins se pilotent seuls. Les drones scannent les zones qu'ils
   n'ont pas vues depuis longtemps, loin l'un de l'autre ; les robots ne visent jamais le même déchet, et
@@ -63,6 +71,7 @@ Ces liens ne changent jamais : à chaque modification envoyée sur `main`, GitHu
 | --- | --- | --- |
 | Avancer d'une case | flèches ou Z Q S D | flèches ou Z Q S D |
 | Envoyer l'engin sur une case (plus court chemin) | — | clic gauche |
+| Piloter le drone 1 / drone 2 / robot 1 / robot 2 | 1 / 2 / 3 / 4 | 1 / 2 / 3 / 4 |
 | Engin suivant (drone 1, robot 1, drone 2, robot 2) | Tab | Tab |
 | Mode automatique (oui / non) | A | A, ou bouton du panneau |
 | Terminer et voir le bilan | Échap | Échap |
@@ -72,6 +81,7 @@ Ces liens ne changent jamais : à chaque modification envoyée sur `main`, GitHu
 
 Légende console : `D` `d` drones · `R` `r` robots · `@` technicien · `H` maison · `p` `v` `m` déchets ·
 `P` `V` `M` centres de tri · `+` station · `#` forêt · `^` falaise · `~` eau · `x` destination.
+Sur un clavier AZERTY, pas besoin de Maj : les touches `&` `é` `"` `'` marchent aussi pour 1 à 4.
 Fond vert : en recharge ; fond rouge : en panne.
 
 ## Compiler
@@ -128,7 +138,7 @@ Version graphique (raylib)
 ├── son.h/.c              sons fabriqués par le programme (aucun fichier audio)
 └── polices.h             police Poppins intégrée (fichier généré ; licence dans docs/polices)
 
-tests.c                   125 tests automatiques du moteur
+tests.c                   132 tests automatiques du moteur
 Makefile, CMakeLists.txt  compilation macOS / Linux, et Windows (CLion)
 docs/                     guide d'installation Windows, rendu de mi-parcours, captures
 ```
@@ -137,6 +147,7 @@ docs/                     guide d'installation Windows, rendu de mi-parcours, ca
 
 - [x] Jeu de base : affichage, pilotage, détection sur 9 cases, apparition aléatoire, ramassage, tri, bilan
 - [x] Mode manuel et mode automatique ; 2 drones et 2 robots qui coopèrent
+- [x] Pollution de la réserve, dégâts définitifs et alerte rouge à 100 %
 - [x] Génération aléatoire de la réserve
 - [x] Types de déchets, centres de tri et statistiques par type
 - [x] Batteries, stations de recharge, pannes et technicien

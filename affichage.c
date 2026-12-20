@@ -84,16 +84,18 @@ void afficher_regles(void)
     printf("  Sur une station (+), un engin remonte a 100 %% : %d secondes s'il est vide,\n"
            "  moins s'il lui reste de la batterie (a 50 %% : moitie moins).\n",
            DUREE_RECHARGE / TICKS_PAR_SECONDE);
-    printf("- 2 drones (D, d) et 2 robots (R, r) : Tab passe au suivant. Mode auto (A) : ils se\n"
+    printf("- 2 drones (D, d) et 2 robots (R, r) : touches 1 a 4 (ou Tab). Mode auto (A) : ils se\n"
            "  pilotent seuls ; les drones se partagent la reserve, les robots visent des dechets differents.\n");
     printf("- Batterie vide = panne. Le technicien (@) sort de sa maison (H), va chercher l'engin,\n");
     printf("  le porte jusqu'a la station la plus proche, puis rentre chez lui.\n");
     printf("- Pollution : un dechet au sol depuis %d s pollue (10 %% chacun). S'il y reste %d minutes,\n",
            DELAI_POLLUTION / TICKS_PAR_SECONDE, DELAI_POLLUTION_DEFINITIVE / TICKS_PAR_SECONDE / 60);
-    printf("  la reserve est abimee pour de bon : +%d %% de pollution qui ne redescendront jamais.\n\n",
+    printf("  la reserve est abimee pour de bon : +%d %% de pollution qui ne redescendront jamais.\n"
+           "  A 100 %%, c'est l'ALERTE ROUGE : la partie continue, mais l'alarme sonne.\n\n",
            POLLUTION_DEFINITIVE_PAR_DECHET * 100 / POLLUTION_MAX);
     printf("COMMANDES\n\n");
     printf("  Fleches ou Z Q S D : avancer d'une case\n");
+    printf("  1 2 3 4            : piloter drone 1, drone 2, robot 1, robot 2\n");
     printf("  Tab                : passer a l'engin suivant\n");
     printf("  A                  : mode automatique (oui / non)\n");
     printf("  Echap              : terminer la simulation\n\n");
@@ -271,10 +273,10 @@ static void afficher_ligne_panneau(const t_simulation *sim, int ligne)
         case 0:
             printf("Temps %02d:%02d    Pilote : %s", secondes / 60, secondes % 60, nom_engin(&e[sim->engin_actif]));
             break;
-        case 1:  printf("Drone 1 (D)  "); afficher_etat_engin(&e[DRONE]); break;
-        case 2:  printf("Drone 2 (d)  "); afficher_etat_engin(&e[DRONE_2]); break;
-        case 3:  printf("Robot 1 (R)  "); afficher_etat_engin(&e[ROBOT]); break;
-        case 4:  printf("Robot 2 (r)  "); afficher_etat_engin(&e[ROBOT_2]); break;
+        case 1:  printf("1 Drone 1 (D)  "); afficher_etat_engin(&e[DRONE]); break;
+        case 2:  printf("2 Drone 2 (d)  "); afficher_etat_engin(&e[DRONE_2]); break;
+        case 3:  printf("3 Robot 1 (R)  "); afficher_etat_engin(&e[ROBOT]); break;
+        case 4:  printf("4 Robot 2 (r)  "); afficher_etat_engin(&e[ROBOT_2]); break;
         case 5:
             printf("Bennes : R ");
             afficher_benne(&e[ROBOT]);
@@ -293,7 +295,18 @@ static void afficher_ligne_panneau(const t_simulation *sim, int ligne)
             break;
         case 12: printf("Pannes : %d   Recharges : %d", sim->stats.nb_pannes, sim->stats.nb_recharges); break;
         case 13:
-            printf("Pollution : %3d %%", pollution_pourcent(sim));
+            if (pollution_pourcent(sim) == 100) {   /* alerte rouge : clignote (1 s sur 2) */
+                if (sim->stats.nb_ticks / TICKS_PAR_SECONDE % 2 == 0) {
+                    set_color(WHITE, RED);
+                } else {
+                    text_color(LIGHTRED);
+                }
+                printf("ALERTE ROUGE");
+                set_color(WHITE, BLACK);
+                printf(" 100 %%");   /* plus court, pour tenir dans le panneau */
+            } else {
+                printf("Pollution : %3d %%", pollution_pourcent(sim));
+            }
             if (sim->pollution_definitive > 0) {
                 printf(" (dont ");
                 text_color(LIGHTRED);
@@ -306,7 +319,7 @@ static void afficher_ligne_panneau(const t_simulation *sim, int ligne)
             }
             break;
         case 15: printf("Fleches/ZQSD : avancer d'une case"); break;
-        case 16: printf("Tab : changer d'engin   Echap : quitter"); break;
+        case 16: printf("1 a 4 ou Tab : choisir l'engin   Echap : quitter"); break;
         case 17: printf("A : mode automatique (oui / non)"); break;
         case 18:
             for (t = 0; t < NB_TYPES_DECHETS; t++) {
@@ -381,6 +394,11 @@ void afficher_bilan(const t_simulation *sim)
            sim->pollution_max * 100 / POLLUTION_MAX);
     printf("  Dechets oublies (2 min)  : %d, soit %d %% de pollution definitive\n\n",
            sim->stats.nb_pollutions_definitives, pollution_definitive_pourcent(sim));
+    if (sim->stats.nb_ticks_alerte_rouge > 0) {
+        text_color(LIGHTRED);
+        printf("  Alerte rouge (100 %%)     : pendant %d s\n\n", sim->stats.nb_ticks_alerte_rouge / TICKS_PAR_SECONDE);
+        text_color(WHITE);
+    }
     printf("Appuyez sur une touche pour revenir au menu...");
     fflush(stdout);
 }

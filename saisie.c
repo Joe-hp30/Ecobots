@@ -40,6 +40,16 @@ t_commande lire_commande(void)
         case 'd': case 'D': return DROITE;
         case 'a': case 'A': return MODE_AUTO;
         case TOUCHE_TAB:    return CHANGER_ENGIN;
+        /* 1 2 3 4 : sur un clavier AZERTY sans Maj, ces touches donnent & é " ' */
+        case '1': case '&': return PILOTER_DRONE_1;
+        case '2': case 130: return PILOTER_DRONE_2;   /* 130 : é sous Windows */
+        case '3': case '"': return PILOTER_ROBOT_1;
+        case '4': case '\'': return PILOTER_ROBOT_2;
+        case 195:           /* é sur Mac : il arrive en deux codes, 195 puis 169 */
+            if (getch() == 169) {
+                return PILOTER_DRONE_2;
+            }
+            return AUCUNE;
         case TOUCHE_ECHAP:  return QUITTER;
         default:            return AUCUNE;   /* touche inutile */
     }

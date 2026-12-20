@@ -102,6 +102,8 @@ void charger_sons(void)
     static const t_note en_route[] = {{1000, 1100, 0.035f, 0.0f}};
     static const t_note alerte[] = {{988, 988, 0.12f, 0.5f}, {740, 740, 0.12f, 0.5f}, {988, 988, 0.12f, 0.5f},
                                     {740, 740, 0.18f, 0.5f}};
+    static const t_note sirene[] = {{600, 1200, 0.35f, 0.0f}, {1200, 600, 0.35f, 0.0f}, {600, 1200, 0.35f, 0.0f},
+                                    {1200, 600, 0.35f, 0.0f}};                       /* monte et descend */
     static const t_note auto_oui[] = {{587, 587, 0.07f, 0.1f}, {880, 880, 0.14f, 0.1f}};
     static const t_note auto_non[] = {{880, 880, 0.07f, 0.1f}, {587, 587, 0.14f, 0.1f}};
     static const t_note pollution_definitive[] = {{330, 311, 0.30f, 0.35f}, {262, 247, 0.30f, 0.35f},
@@ -136,6 +138,7 @@ void charger_sons(void)
     sons[EVT_REFUS] = fabriquer(refus, NB_NOTES(refus), VOLUME);
     sons[EVT_EN_ROUTE] = fabriquer(en_route, NB_NOTES(en_route), VOLUME);
     sons[EVT_ALERTE_POLLUTION] = fabriquer(alerte, NB_NOTES(alerte), VOLUME);
+    sons[EVT_ALERTE_ROUGE] = fabriquer(sirene, NB_NOTES(sirene), VOLUME * 0.8f);
     sons[EVT_AUTO_OUI] = fabriquer(auto_oui, NB_NOTES(auto_oui), VOLUME);
     sons[EVT_AUTO_NON] = fabriquer(auto_non, NB_NOTES(auto_non), VOLUME);
     sons[EVT_POLLUTION_DEFINITIVE] = fabriquer(pollution_definitive, NB_NOTES(pollution_definitive), VOLUME);

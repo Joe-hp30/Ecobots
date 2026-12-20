@@ -27,7 +27,7 @@ static void traiter_saisies(t_simulation *sim)
 /* Un bip (caractère '\a') pour les événements importants : la console n'a pas d'autres sons */
 static void bip_si_important(t_simulation *sim)
 {
-    if (sim->evenements[EVT_PANNE] || sim->evenements[EVT_ALERTE_POLLUTION]
+    if (sim->evenements[EVT_ALERTE_ROUGE] || sim->evenements[EVT_PANNE] || sim->evenements[EVT_ALERTE_POLLUTION]
         || sim->evenements[EVT_POLLUTION_DEFINITIVE]) {
         printf("\a");
     }

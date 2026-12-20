@@ -207,6 +207,16 @@ static void test_deux_equipes(void)
     appliquer_commande(&sim, CHANGER_ENGIN);
     verifier(sim.engin_actif == DRONE, "E8  Tab : retour au drone 1");
 
+    /* touches 1 à 4 : on choisit directement l'engin */
+    appliquer_commande(&sim, PILOTER_ROBOT_2);
+    verifier(sim.engin_actif == ROBOT_2, "E8b touche 4 : robot 2");
+    appliquer_commande(&sim, PILOTER_ROBOT_1);
+    verifier(sim.engin_actif == ROBOT, "E8c touche 3 : robot 1");
+    appliquer_commande(&sim, PILOTER_DRONE_2);
+    verifier(sim.engin_actif == DRONE_2, "E8d touche 2 : drone 2");
+    appliquer_commande(&sim, PILOTER_DRONE_1);
+    verifier(sim.engin_actif == DRONE, "E8e touche 1 : drone 1");
+
     /* on pilote le drone 2 : seul lui bouge */
     sim.engin_actif = DRONE_2;
     placer(d2, 4, 9);
@@ -558,6 +568,22 @@ static void test_pollution(void)
     }
     attendre_ticks(&sim, 100);
     verifier(sim.pollution <= POLLUTION_MAX && pollution_pourcent(&sim) <= 100, "N6  jamais plus de 100 %");
+
+    /* alerte rouge : à 100 %, la partie continue, la sirène sonne et le bilan compte le temps */
+    for (i = 0; i < 6; i++) {   /* assez de déchets qui polluent pour viser 100 % */
+        ajouter_dechet(&sim, 24, 5 + i * 3, METAL);
+    }
+    for (i = 0; i < sim.nb_dechets; i++) {
+        sim.dechets[i].age = DELAI_POLLUTION;
+    }
+    sim.pollution = POLLUTION_MAX - 1;
+    attendre_ticks(&sim, TICKS_MONTEE + 1);
+    verifier(pollution_pourcent(&sim) == 100 && sim.en_cours, "N7  a 100 %, la partie continue");
+    verifier(sim.evenements[EVT_ALERTE_ROUGE] && sim.stats.nb_ticks_alerte_rouge > 0,
+             "N8  a 100 %, l'alerte rouge sonne et son temps est compte");
+    effacer_evenements(&sim);
+    attendre_ticks(&sim, 5 * TICKS_PAR_SECONDE);
+    verifier(sim.evenements[EVT_ALERTE_ROUGE], "N9  la sirene sonne de nouveau 5 s plus tard");
 }
 
 static void test_pollution_definitive(void)

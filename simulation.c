@@ -546,10 +546,20 @@ static void arriver_sur_case(t_simulation *sim, t_engin *engin, int conso)
 
 /* ---------- Commandes de l'utilisateur ---------- */
 
+/* On passe aux commandes de l'engin "type" (touches 1 à 4, ou Tab) */
+static void choisir_engin(t_simulation *sim, t_type_engin type)
+{
+    char texte[TAILLE_MESSAGE];
+
+    sim->engin_actif = type;
+    snprintf(texte, sizeof(texte), "Vous pilotez le %s.", nom_engin(&sim->engins[type]));
+    ecrire_message(sim, texte);
+    signaler(sim, EVT_CHANGER_ENGIN);
+}
+
 void appliquer_commande(t_simulation *sim, t_commande cmd)
 {
     t_engin *engin = engin_pilote(sim);
-    char texte[TAILLE_MESSAGE];
     int conso;
 
     if (!sim->en_cours) {
@@ -565,14 +575,17 @@ void appliquer_commande(t_simulation *sim, t_commande cmd)
             break;
 
         case CHANGER_ENGIN:   /* engin suivant : drone 1, robot 1, drone 2, robot 2, puis on recommence */
-            sim->engin_actif = sim->engin_actif + 1;
-            if (sim->engin_actif == NB_ENGINS) {
-                sim->engin_actif = DRONE;
+            if (sim->engin_actif == NB_ENGINS - 1) {
+                choisir_engin(sim, DRONE);
+            } else {
+                choisir_engin(sim, (t_type_engin) (sim->engin_actif + 1));
             }
-            snprintf(texte, sizeof(texte), "Vous pilotez le %s.", nom_engin(&sim->engins[sim->engin_actif]));
-            ecrire_message(sim, texte);
-            signaler(sim, EVT_CHANGER_ENGIN);
             break;
+
+        case PILOTER_DRONE_1: choisir_engin(sim, DRONE);   break;
+        case PILOTER_DRONE_2: choisir_engin(sim, DRONE_2); break;
+        case PILOTER_ROBOT_1: choisir_engin(sim, ROBOT);   break;
+        case PILOTER_ROBOT_2: choisir_engin(sim, ROBOT_2); break;
 
         case HAUT:
         case BAS:
